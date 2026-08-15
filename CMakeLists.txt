@@ -7,6 +7,7 @@ find_package(Fcitx5Core 5.1 REQUIRED)
 add_library(omapress MODULE
   src/character_map.cpp
   src/omapress.cpp
+  src/selection_keys.cpp
 )
 
 target_compile_features(omapress PRIVATE cxx_std_20)
@@ -31,8 +32,10 @@ if(BUILD_TESTING)
   add_executable(character_map_test
     tests/character_map_test.cpp
     src/character_map.cpp
+    src/selection_keys.cpp
   )
   target_compile_features(character_map_test PRIVATE cxx_std_20)
   target_include_directories(character_map_test PRIVATE src)
+  target_link_libraries(character_map_test PRIVATE Fcitx5::Core)
   add_test(NAME character_map COMMAND character_map_test)
 endif()

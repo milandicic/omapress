@@ -1,4 +1,5 @@
 #include "character_map.h"
+#include "selection_keys.h"
 
 #include <algorithm>
 #include <cassert>
@@ -23,5 +24,11 @@ int main() {
 
     assert(omapress::candidateDisplay("é", "2", true) == "é\n2");
     assert(omapress::candidateDisplay("é", "2", false) == "é");
+
+    assert(omapress::commitsHighlightedCandidate(FcitxKey_space));
+    assert(omapress::commitsHighlightedCandidate(FcitxKey_KP_Space));
+    assert(omapress::commitsHighlightedCandidate(FcitxKey_Return));
+    assert(omapress::commitsHighlightedCandidate(FcitxKey_KP_Enter));
+    assert(!omapress::commitsHighlightedCandidate(FcitxKey_Escape));
     return 0;
 }

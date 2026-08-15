@@ -23,7 +23,7 @@ This repository is an early functional prototype. It includes:
 - a deletion-free Fcitx module;
 - lowercase and uppercase Latin character maps;
 - switchable macOS-style number-below and compact inline candidate layouts;
-- number, arrow, Enter, Escape, and Backspace handling;
+- number, arrow, Space, Enter, Escape, and Backspace handling;
 - password, sensitive-field, terminal, application-blocklist, and non-keyboard
   input-method safeguards;
 - an Omarchy-native settings panel and background service;

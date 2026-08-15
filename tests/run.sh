@@ -12,6 +12,7 @@ mkdir -p "$manual_build"
 "$compiler_bin" -std=c++20 -Wall -Wextra -fPIC -shared \
   "$project_root/src/character_map.cpp" \
   "$project_root/src/omapress.cpp" \
+  "$project_root/src/selection_keys.cpp" \
   -o "$manual_build/libomapress.so" \
   $(pkg-config --cflags --libs Fcitx5Core Fcitx5Config)
 
@@ -19,7 +20,9 @@ mkdir -p "$manual_build"
   -I"$project_root/src" \
   "$project_root/tests/character_map_test.cpp" \
   "$project_root/src/character_map.cpp" \
-  -o "$manual_build/character_map_test"
+  "$project_root/src/selection_keys.cpp" \
+  -o "$manual_build/character_map_test" \
+  $(pkg-config --cflags --libs Fcitx5Core)
 
 "$manual_build/character_map_test"
 readelf -Ws "$manual_build/libomapress.so" | \
