@@ -24,7 +24,15 @@ Item {
   property bool addonInstalled: false
   property bool themeReady: false
   property bool busy: false
+  property bool mappingBusy: false
   property string message: ""
+  property bool mappingEditorOpen: false
+  property var mappings: ({})
+  property var defaultMappings: ({})
+  property var disabledMappings: []
+  property var mappingOptions: []
+  property string selectedMappingKey: "a"
+  property bool selectedMappingEnabled: true
 
   function open(payloadJson) {
     closingFromHost = false
@@ -46,6 +54,65 @@ Item {
 
   function refresh() {
     if (!statusProcess.running) statusProcess.running = true
+  }
+
+  function refreshMappings() {
+    if (!mappingsProcess.running) mappingsProcess.running = true
+  }
+
+  function openMappingEditor() {
+    mappingEditorOpen = true
+    message = ""
+    refreshMappings()
+  }
+
+  function closeMappingEditor() {
+    mappingEditorOpen = false
+    message = ""
+  }
+
+  function loadSelectedMapping() {
+    candidateModel.clear()
+    var values = mappings[selectedMappingKey] || []
+    selectedMappingEnabled = disabledMappings.indexOf(selectedMappingKey) < 0
+    for (var i = 0; i < values.length; i++)
+      candidateModel.append({ value: String(values[i]) })
+  }
+
+  function selectMapping(key) {
+    selectedMappingKey = String(key)
+    loadSelectedMapping()
+  }
+
+  function addCandidate() {
+    var value = String(newCandidate.text || "").trim()
+    if (value === "" || candidateModel.count >= 10) return
+    for (var i = 0; i < candidateModel.count; i++) {
+      if (candidateModel.get(i).value === value) {
+        message = "Each character can appear only once"
+        return
+      }
+    }
+    candidateModel.append({ value: value })
+    newCandidate.text = ""
+    selectedMappingEnabled = true
+    message = ""
+  }
+
+  function saveMapping() {
+    if (mappingSettingProcess.running) return
+    var values = []
+    for (var i = 0; i < candidateModel.count; i++) {
+      var value = String(candidateModel.get(i).value || "").trim()
+      if (value !== "" && values.indexOf(value) < 0) values.push(value)
+    }
+    mappingBusy = true
+    message = ""
+    mappingSettingProcess.command = [
+      ctlPath, "set", "mapping", selectedMappingKey, JSON.stringify(values),
+      String(selectedMappingEnabled)
+    ]
+    mappingSettingProcess.running = true
   }
 
   function applySetting(key, value) {
@@ -106,6 +173,53 @@ Item {
   }
 
   Process {
+    id: mappingsProcess
+    command: [root.ctlPath, "mappings", "--json"]
+
+    stdout: StdioCollector {
+      waitForEnd: true
+      onStreamFinished: {
+        try {
+          var data = JSON.parse(String(text || "{}"))
+          root.mappings = data.mappings || ({})
+          root.defaultMappings = data.defaults || ({})
+          root.disabledMappings = data.disabled || []
+          root.mappingOptions = Object.keys(root.mappings).sort().map(
+            function(key) { return { value: key, label: key } })
+          if (root.mappingOptions.length > 0 &&
+              !(root.selectedMappingKey in root.mappings))
+            root.selectedMappingKey = root.mappingOptions[0].value
+          root.loadSelectedMapping()
+        } catch (error) {
+          root.message = "Could not read character mappings"
+        }
+      }
+    }
+
+    onExited: function(exitCode) {
+      if (exitCode !== 0) root.message = "Character mappings are unavailable"
+    }
+  }
+
+  Process {
+    id: mappingSettingProcess
+
+    stderr: StdioCollector {
+      waitForEnd: true
+      onStreamFinished: if (String(text || "").trim() !== "")
+        root.message = String(text).trim()
+    }
+
+    onExited: function(exitCode) {
+      root.mappingBusy = false
+      if (exitCode === 0) root.message = "Character mapping saved"
+      root.refreshMappings()
+    }
+  }
+
+  ListModel { id: candidateModel }
+
+  Process {
     id: themeProcess
     command: [root.ctlPath, "sync-current"]
 
@@ -140,12 +254,15 @@ Item {
       id: focusScope
       anchors.fill: parent
       focus: true
-      Keys.onEscapePressed: root.requestClose()
+      Keys.onEscapePressed: root.mappingEditorOpen
+        ? root.closeMappingEditor() : root.requestClose()
 
       ColumnLayout {
+        id: settingsPage
         anchors.fill: parent
         anchors.margins: Style.spacing.panelPadding
         spacing: Style.spacing.panelGap
+        visible: !root.mappingEditorOpen
 
         ColumnLayout {
           Layout.fillWidth: true
@@ -350,6 +467,15 @@ Item {
           spacing: Style.spacing.controlGap
 
           Button {
+            text: "Character mappings…"
+            bordered: true
+            focusable: true
+            foreground: Color.popups.text
+            accent: Color.accent
+            onClicked: root.openMappingEditor()
+          }
+
+          Button {
             text: "Synchronize appearance"
             bordered: true
             focusable: true
@@ -367,6 +493,212 @@ Item {
             foreground: Color.popups.text
             accent: Color.accent
             onClicked: root.requestClose()
+          }
+        }
+      }
+
+      ColumnLayout {
+        id: mappingsPage
+        anchors.fill: parent
+        anchors.margins: Style.spacing.panelPadding
+        spacing: Style.spacing.panelGap
+        visible: root.mappingEditorOpen
+
+        RowLayout {
+          Layout.fillWidth: true
+          spacing: Style.spacing.controlGap
+
+          Button {
+            text: "Back"
+            bordered: true
+            focusable: true
+            foreground: Color.popups.text
+            accent: Color.accent
+            onClicked: root.closeMappingEditor()
+          }
+
+          Text {
+            Layout.fillWidth: true
+            text: "Character mappings"
+            color: Color.popups.text
+            font.family: Style.font.family
+            font.pixelSize: Style.font.heading
+            font.bold: true
+          }
+        }
+
+        Text {
+          Layout.fillWidth: true
+          text: "Choose a held key, then enable, remove, add, or reorder its " +
+            "characters. The order defines shortcuts 1 through 0."
+          color: Qt.darker(Color.popups.text, 1.4)
+          font.family: Style.font.family
+          font.pixelSize: Style.font.bodySmall
+          wrapMode: Text.WordWrap
+        }
+
+        RowLayout {
+          Layout.fillWidth: true
+          spacing: Style.spacing.controlGap
+
+          Dropdown {
+            Layout.preferredWidth: Style.space(150)
+            label: "Held key"
+            value: root.selectedMappingKey
+            options: root.mappingOptions
+            foreground: Color.popups.text
+            background: Color.popups.background
+            accent: Color.accent
+            onChanged: function(value) { root.selectMapping(value) }
+          }
+
+          Item { Layout.fillWidth: true }
+
+          ColumnLayout {
+            spacing: Style.spacing.labelGap
+            Text {
+              text: "Enable this held key"
+              color: Color.popups.text
+              font.family: Style.font.family
+              font.pixelSize: Style.font.body
+            }
+            Text {
+              text: root.selectedMappingEnabled
+                ? "Long-press menu is active" : "Long-press menu is disabled"
+              color: Qt.darker(Color.popups.text, 1.4)
+              font.family: Style.font.family
+              font.pixelSize: Style.font.caption
+            }
+          }
+
+          ToggleSwitch {
+            checked: root.selectedMappingEnabled
+            busy: root.mappingBusy
+            foreground: Color.popups.text
+            accent: Color.accent
+            onToggled: root.selectedMappingEnabled =
+              !root.selectedMappingEnabled
+          }
+        }
+
+        PanelSeparator {
+          Layout.fillWidth: true
+          foreground: Color.popups.text
+        }
+
+        ListView {
+          id: candidateList
+          Layout.fillWidth: true
+          Layout.fillHeight: true
+          clip: true
+          spacing: Style.spacing.labelGap
+          model: candidateModel
+
+          delegate: Item {
+            required property int index
+            required property string value
+            width: candidateList.width
+            height: candidateRow.implicitHeight
+
+            RowLayout {
+              id: candidateRow
+              anchors.left: parent.left
+              anchors.right: parent.right
+              spacing: Style.spacing.controlGap
+
+              Text {
+                text: String(index + 1).replace("10", "0")
+                color: Qt.darker(Color.popups.text, 1.35)
+                font.family: Style.font.family
+                font.pixelSize: Style.font.body
+                Layout.preferredWidth: Style.space(20)
+              }
+
+              TextField {
+                Layout.fillWidth: true
+                text: value
+                foreground: Color.popups.text
+                accent: Color.accent
+                enabled: root.selectedMappingEnabled
+                onEditingFinished: candidateModel.setProperty(index, "value", text)
+              }
+
+              Button {
+                text: "↑"
+                focusable: true
+                foreground: Color.popups.text
+                accent: Color.accent
+                enabled: index > 0
+                onClicked: candidateModel.move(index, index - 1, 1)
+              }
+
+              Button {
+                text: "↓"
+                focusable: true
+                foreground: Color.popups.text
+                accent: Color.accent
+                enabled: index < candidateModel.count - 1
+                onClicked: candidateModel.move(index, index + 1, 1)
+              }
+
+              Button {
+                text: "Remove"
+                focusable: true
+                foreground: Color.popups.text
+                accent: Color.accent
+                onClicked: candidateModel.remove(index)
+              }
+            }
+          }
+        }
+
+        RowLayout {
+          Layout.fillWidth: true
+          spacing: Style.spacing.controlGap
+
+          TextField {
+            id: newCandidate
+            Layout.fillWidth: true
+            placeholderText: "Add a character"
+            foreground: Color.popups.text
+            accent: Color.accent
+            enabled: candidateModel.count < 10
+            onAccepted: root.addCandidate()
+          }
+
+          Button {
+            text: "Add"
+            bordered: true
+            focusable: true
+            foreground: Color.popups.text
+            accent: Color.accent
+            enabled: candidateModel.count < 10
+            onClicked: root.addCandidate()
+          }
+        }
+
+        Text {
+          Layout.fillWidth: true
+          visible: root.message !== ""
+          text: root.message
+          color: root.message.indexOf("unavailable") >= 0
+            ? Color.urgent : Color.accent
+          font.family: Style.font.family
+          font.pixelSize: Style.font.bodySmall
+          wrapMode: Text.WordWrap
+        }
+
+        RowLayout {
+          Layout.fillWidth: true
+          Item { Layout.fillWidth: true }
+          Button {
+            text: root.mappingBusy ? "Saving…" : "Save mapping"
+            bordered: true
+            focusable: true
+            foreground: Color.popups.text
+            accent: Color.accent
+            enabled: !root.mappingBusy
+            onClicked: root.saveMapping()
           }
         }
       }

@@ -47,6 +47,9 @@ FCITX_CONFIGURATION(
         true};
     fcitx::Option<bool> allowTerminals{
         this, "AllowTerminals", _("Enable in terminal fields"), false};
+    fcitx::Option<std::vector<std::string>> characterMappings{
+        this, "CharacterMappings", _("Long-press character mappings"),
+        serializedDefaultCharacterMap()};
     fcitx::Option<std::vector<std::string>> blocklist{
         this,
         "Blocklist",
@@ -117,6 +120,7 @@ public:
     void reloadConfig() override {
         cancelAll();
         fcitx::readAsIni(config_, configFile);
+        rebuildCharacterMap();
         rebuildBlocklist();
     }
 
@@ -126,6 +130,7 @@ public:
         cancelAll();
         config_.load(rawConfig, true);
         fcitx::safeSaveAsIni(config_, configFile);
+        rebuildCharacterMap();
         rebuildBlocklist();
     }
 
@@ -152,6 +157,10 @@ private:
         for (const auto &program : *config_.blocklist) {
             blockedPrograms_.insert(lowercase(program));
         }
+    }
+
+    void rebuildCharacterMap() {
+        characterMap_ = characterMapFromConfig(*config_.characterMappings);
     }
 
     bool contextIsEligible(fcitx::InputContext *inputContext) const {
@@ -206,7 +215,7 @@ private:
         }
 
         const auto base = keyString(event);
-        if (!candidatesFor(base)) {
+        if (!candidatesFor(characterMap_, base)) {
             return false;
         }
 
@@ -236,7 +245,8 @@ private:
             return;
         }
 
-        const auto *candidates = candidatesFor(stateIter->second.base);
+        const auto *candidates =
+            candidatesFor(characterMap_, stateIter->second.base);
         if (!candidates || candidates->empty()) {
             commitBase(inputContext);
             return;
@@ -397,6 +407,7 @@ private:
 
     fcitx::Instance *instance_;
     OmaPressConfig config_;
+    CharacterMap characterMap_;
     std::unordered_set<std::string> blockedPrograms_;
     std::unordered_map<fcitx::InputContext *, ContextState> states_;
     std::vector<

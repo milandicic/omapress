@@ -25,6 +25,28 @@ int main() {
     assert(omapress::candidateDisplay("é", "2", true) == "é\n2");
     assert(omapress::candidateDisplay("é", "2", false) == "é");
 
+    const auto serializedDefaults = omapress::serializedDefaultCharacterMap();
+    const auto configuredMap =
+        omapress::characterMapFromConfig(serializedDefaults);
+    const auto *configuredLowerE =
+        omapress::candidatesFor(configuredMap, "e");
+    assert(configuredLowerE && *configuredLowerE == *lowerE);
+
+    const auto customMapping = omapress::serializeCharacterMapping(
+        "e", {"ę", "é", "€"});
+    const auto customMap =
+        omapress::characterMapFromConfig({customMapping, "invalid"});
+    const auto *customLowerE = omapress::candidatesFor(customMap, "e");
+    assert(customLowerE);
+    assert(*customLowerE == std::vector<std::string>({"ę", "é", "€"}));
+    assert(omapress::characterMapFromConfig(
+               {omapress::serializeCharacterMapping("e", {})})
+               .at("e")
+               .empty());
+    assert(omapress::characterMapFromConfig(
+               {omapress::serializeCharacterMapping("e", {"é"}, false)})
+               .count("e") == 0);
+
     assert(omapress::commitsHighlightedCandidate(FcitxKey_space));
     assert(omapress::commitsHighlightedCandidate(FcitxKey_KP_Space));
     assert(omapress::commitsHighlightedCandidate(FcitxKey_Return));
