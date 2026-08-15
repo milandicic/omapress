@@ -110,6 +110,45 @@ jq -e '.enabled == false and .holdDelay == 430 and
        .popupSize == "large" and
        .themeReady == true' <<<"$status" >/dev/null
 
+backup_file="$test_root/backup/omapress-settings.json"
+"$ctl" export-settings "$backup_file" >/dev/null
+[[ $(stat -c '%a' "$backup_file") == 600 ]]
+jq -e '.schemaVersion == 1 and .settings.popupSize == "large" and
+       .settings.holdDelay == 430 and
+       .mappings.e == ["è", "é", "ê", "ë"]' "$backup_file" >/dev/null
+
+if "$ctl" export-settings "$backup_file" >/dev/null 2>&1; then
+  echo "export must not overwrite an existing backup" >&2
+  exit 1
+fi
+
+"$ctl" set enabled true
+"$ctl" set mapping e '["€"]' true
+"$ctl" set blocked-application temporary.app true
+"$ctl" import-settings "$backup_file"
+jq -e '.enabled == false and .holdDelay == 430 and .popupSize == "large"' \
+  < <("$ctl" status --json) >/dev/null
+jq -e '.mappings.e == ["è", "é", "ê", "ë"]' \
+  < <("$ctl" mappings --json) >/dev/null
+jq -e '.blocklist | index("temporary.app") == null' \
+  < <("$ctl" applications --json) >/dev/null
+
+invalid_backup="$test_root/invalid-settings.json"
+printf '{"schemaVersion":99}\n' >"$invalid_backup"
+if "$ctl" import-settings "$invalid_backup" >/dev/null 2>&1; then
+  echo "invalid settings imports must be rejected" >&2
+  exit 1
+fi
+
+"$ctl" reset-settings
+jq -e '.enabled == true and .holdDelay == 300 and
+       .numbersBelow == true and .popupSize == "normal" and
+       .allowTerminals == false' < <("$ctl" status --json) >/dev/null
+jq -e '.mappings.e == ["è", "é", "ê", "ë", "ē", "ė", "ę", "ě", "ĕ"] and
+       .disabled == []' < <("$ctl" mappings --json) >/dev/null
+jq -e '.blocklist | index("kitty") != null' \
+  < <("$ctl" applications --json) >/dev/null
+
 "$ctl" restore-theme
 grep -qx 'Theme=default' "$OMAPRESS_CONFIG_HOME/fcitx5/conf/classicui.conf"
 test ! -e "$theme_dir/theme.conf"

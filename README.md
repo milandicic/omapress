@@ -37,6 +37,8 @@ This repository is an early functional prototype. It includes:
   spacing while preserving the active Omarchy theme;
 - a live test page with a real input field and an immediate preview of the
   active delay, mapping order, number layout, size, and preset;
+- versioned JSON export/import for settings and mappings, plus a confirmed
+  reset to safe defaults;
 - a generated Fcitx Classic UI theme with rounded PNG assets;
 - development install/uninstall scripts and Arch packaging metadata.
 

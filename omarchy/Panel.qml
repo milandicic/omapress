@@ -31,6 +31,7 @@ Item {
   property bool mappingEditorOpen: false
   property bool applicationRulesOpen: false
   property bool liveTestOpen: false
+  property bool dataPageOpen: false
   property var mappings: ({})
   property var defaultMappings: ({})
   property var disabledMappings: []
@@ -43,12 +44,19 @@ Item {
   property var activeApplication: ({ id: "", name: "" })
   property string pendingSettingKey: ""
   property string testMappingKey: "e"
+  property bool dataBusy: false
+  property string dataOperation: ""
+  property string dataOutput: ""
+  property string exportPath: ""
+  property string importPath: ""
+  property bool resetConfirmOpen: false
 
   function open(payloadJson) {
     closingFromHost = false
     mappingEditorOpen = false
     applicationRulesOpen = false
     liveTestOpen = false
+    dataPageOpen = false
     window.visible = true
     refresh()
     Qt.callLater(function() { if (window.visible) focusScope.forceActiveFocus() })
@@ -80,6 +88,7 @@ Item {
   function openMappingEditor() {
     applicationRulesOpen = false
     liveTestOpen = false
+    dataPageOpen = false
     mappingEditorOpen = true
     message = ""
     refreshMappings()
@@ -98,6 +107,7 @@ Item {
   function openApplicationRules() {
     mappingEditorOpen = false
     liveTestOpen = false
+    dataPageOpen = false
     applicationRulesOpen = true
     message = ""
     refreshApplications()
@@ -111,6 +121,7 @@ Item {
   function openLiveTest() {
     mappingEditorOpen = false
     applicationRulesOpen = false
+    dataPageOpen = false
     liveTestOpen = true
     message = ""
     refresh()
@@ -121,6 +132,45 @@ Item {
   function closeLiveTest() {
     liveTestOpen = false
     message = ""
+  }
+
+  function suggestedBackupPath() {
+    var stamp = new Date().toISOString().replace(/[:.]/g, "-")
+    return Quickshell.env("HOME") + "/Downloads/omapress-settings-" +
+      stamp + ".json"
+  }
+
+  function cleanFilePath(value) {
+    return String(value || "").trim().replace(/^file:\/\//, "")
+  }
+
+  function openDataPage() {
+    mappingEditorOpen = false
+    applicationRulesOpen = false
+    liveTestOpen = false
+    dataPageOpen = true
+    resetConfirmOpen = false
+    message = ""
+    if (exportPath === "") exportPath = suggestedBackupPath()
+  }
+
+  function closeDataPage() {
+    dataPageOpen = false
+    resetConfirmOpen = false
+    message = ""
+  }
+
+  function runDataOperation(operation, path) {
+    if (dataProcess.running) return
+    var command = [ctlPath, operation]
+    if (path !== undefined && String(path || "") !== "")
+      command.push(cleanFilePath(path))
+    dataOperation = operation
+    dataOutput = ""
+    dataBusy = true
+    message = ""
+    dataProcess.command = command
+    dataProcess.running = true
   }
 
   function previewFontSize() {
@@ -268,6 +318,41 @@ Item {
 
     onExited: function(exitCode) {
       if (exitCode !== 0) root.message = "OmaPress controller is unavailable"
+    }
+  }
+
+  Process {
+    id: dataProcess
+
+    stdout: StdioCollector {
+      waitForEnd: true
+      onStreamFinished: root.dataOutput = String(text || "").trim()
+    }
+
+    stderr: StdioCollector {
+      waitForEnd: true
+      onStreamFinished: if (String(text || "").trim() !== "")
+        root.message = String(text).trim()
+    }
+
+    onExited: function(exitCode) {
+      var completedOperation = root.dataOperation
+      root.dataBusy = false
+      root.dataOperation = ""
+      if (exitCode === 0) {
+        if (completedOperation === "export-settings")
+          root.message = "Settings exported to " + root.dataOutput
+        else if (completedOperation === "import-settings")
+          root.message = "Settings imported successfully"
+        else root.message = "Defaults restored"
+      }
+      if (exitCode === 0 && completedOperation !== "export-settings") {
+        root.refresh()
+        root.refreshMappings()
+        root.refreshPresets()
+        root.refreshApplications()
+        Qt.callLater(root.syncAppearance)
+      }
     }
   }
 
@@ -462,7 +547,12 @@ Item {
         if (root.mappingEditorOpen) root.closeMappingEditor()
         else if (root.applicationRulesOpen) root.closeApplicationRules()
         else if (root.liveTestOpen) root.closeLiveTest()
+        else if (root.dataPageOpen) root.closeDataPage()
         else root.requestClose()
+      }
+      Keys.onPressed: function(event) {
+        if (resetDialog.opened && resetDialog.handleKey(event))
+          event.accepted = true
       }
 
       ColumnLayout {
@@ -471,7 +561,7 @@ Item {
         anchors.margins: Style.spacing.panelPadding
         spacing: Style.spacing.panelGap
         visible: !root.mappingEditorOpen && !root.applicationRulesOpen &&
-          !root.liveTestOpen
+          !root.liveTestOpen && !root.dataPageOpen
 
         ColumnLayout {
           Layout.fillWidth: true
@@ -743,7 +833,17 @@ Item {
           }
 
           Button {
-            text: "Sync appearance"
+            text: "Data…"
+            bordered: true
+            focusable: true
+            foreground: Color.popups.text
+            accent: Color.accent
+            onClicked: root.openDataPage()
+          }
+
+          Button {
+            text: "Sync"
+            tooltipText: "Synchronize appearance"
             bordered: true
             focusable: true
             foreground: Color.popups.text
@@ -761,6 +861,193 @@ Item {
             accent: Color.accent
             onClicked: root.requestClose()
           }
+        }
+      }
+
+      ColumnLayout {
+        id: dataPage
+        anchors.fill: parent
+        anchors.margins: Style.spacing.panelPadding
+        spacing: Style.spacing.panelGap
+        visible: root.dataPageOpen
+
+        RowLayout {
+          Layout.fillWidth: true
+          spacing: Style.spacing.controlGap
+
+          Button {
+            text: "Back"
+            bordered: true
+            focusable: true
+            foreground: Color.popups.text
+            accent: Color.accent
+            onClicked: root.closeDataPage()
+          }
+
+          Text {
+            Layout.fillWidth: true
+            text: "Backup and reset"
+            color: Color.popups.text
+            font.family: Style.font.family
+            font.pixelSize: Style.font.heading
+            font.bold: true
+          }
+        }
+
+        Text {
+          Layout.fillWidth: true
+          text: "Backups use a versioned JSON format containing OmaPress " +
+            "settings, mappings, presets state, and application rules."
+          color: Qt.darker(Color.popups.text, 1.4)
+          font.family: Style.font.family
+          font.pixelSize: Style.font.bodySmall
+          wrapMode: Text.WordWrap
+        }
+
+        Text {
+          text: "Export"
+          color: Color.popups.text
+          font.family: Style.font.family
+          font.pixelSize: Style.font.body
+          font.bold: true
+        }
+
+        Text {
+          Layout.fillWidth: true
+          text: "Creates a new private backup file. Existing files are never " +
+            "overwritten."
+          color: Qt.darker(Color.popups.text, 1.4)
+          font.family: Style.font.family
+          font.pixelSize: Style.font.caption
+          wrapMode: Text.WordWrap
+        }
+
+        RowLayout {
+          Layout.fillWidth: true
+          spacing: Style.spacing.controlGap
+
+          TextField {
+            Layout.fillWidth: true
+            text: root.exportPath
+            placeholderText: "Absolute export path"
+            foreground: Color.popups.text
+            accent: Color.accent
+            onTextChanged: root.exportPath = text
+          }
+
+          Button {
+            text: root.dataBusy && root.dataOperation === "export-settings"
+              ? "Exporting…" : "Export"
+            bordered: true
+            focusable: true
+            foreground: Color.popups.text
+            accent: Color.accent
+            enabled: !root.dataBusy && root.exportPath !== ""
+            onClicked: root.runDataOperation(
+              "export-settings", root.exportPath)
+          }
+        }
+
+        PanelSeparator {
+          Layout.fillWidth: true
+          foreground: Color.popups.text
+        }
+
+        Text {
+          text: "Import"
+          color: Color.popups.text
+          font.family: Style.font.family
+          font.pixelSize: Style.font.body
+          font.bold: true
+        }
+
+        Text {
+          Layout.fillWidth: true
+          text: "The complete file is validated before the current " +
+            "configuration is replaced atomically."
+          color: Qt.darker(Color.popups.text, 1.4)
+          font.family: Style.font.family
+          font.pixelSize: Style.font.caption
+          wrapMode: Text.WordWrap
+        }
+
+        RowLayout {
+          Layout.fillWidth: true
+          spacing: Style.spacing.controlGap
+
+          TextField {
+            Layout.fillWidth: true
+            text: root.importPath
+            placeholderText: "Absolute path to a settings JSON file"
+            foreground: Color.popups.text
+            accent: Color.accent
+            onTextChanged: root.importPath = text
+          }
+
+          Button {
+            text: root.dataBusy && root.dataOperation === "import-settings"
+              ? "Importing…" : "Import"
+            bordered: true
+            focusable: true
+            foreground: Color.popups.text
+            accent: Color.accent
+            enabled: !root.dataBusy && root.importPath !== ""
+            onClicked: root.runDataOperation(
+              "import-settings", root.importPath)
+          }
+        }
+
+        PanelSeparator {
+          Layout.fillWidth: true
+          foreground: Color.popups.text
+        }
+
+        RowLayout {
+          Layout.fillWidth: true
+          spacing: Style.spacing.controlGap
+
+          ColumnLayout {
+            Layout.fillWidth: true
+            spacing: Style.spacing.labelGap
+            Text {
+              text: "Restore defaults"
+              color: Color.popups.text
+              font.family: Style.font.family
+              font.pixelSize: Style.font.body
+              font.bold: true
+            }
+            Text {
+              text: "Resets behavior, mappings, popup size, and app rules."
+              color: Qt.darker(Color.popups.text, 1.4)
+              font.family: Style.font.family
+              font.pixelSize: Style.font.caption
+            }
+          }
+
+          Button {
+            text: root.dataBusy && root.dataOperation === "reset-settings"
+              ? "Resetting…" : "Reset to defaults"
+            bordered: true
+            focusable: true
+            foreground: Color.urgent
+            accent: Color.urgent
+            enabled: !root.dataBusy
+            onClicked: root.resetConfirmOpen = true
+          }
+        }
+
+        Item { Layout.fillHeight: true }
+
+        Text {
+          Layout.fillWidth: true
+          visible: root.message !== ""
+          text: root.message
+          color: root.message.indexOf("invalid") >= 0 ||
+                 root.message.indexOf("exists") >= 0
+            ? Color.urgent : Color.accent
+          font.family: Style.font.family
+          font.pixelSize: Style.font.bodySmall
+          wrapMode: Text.WordWrap
         }
       }
 
@@ -1405,6 +1692,26 @@ Item {
             enabled: !root.mappingBusy
             onClicked: root.saveMapping()
           }
+        }
+      }
+
+      ConfirmDialog {
+        id: resetDialog
+        anchors.fill: parent
+        z: 1000
+        opened: root.resetConfirmOpen
+        message: "Restore every OmaPress setting, character mapping, and " +
+          "application rule to its default? Export a backup first if you " +
+          "might want to recover this configuration."
+        cancelText: "Cancel"
+        confirmText: "Reset"
+        background: Color.popups.background
+        foreground: Color.popups.text
+        selectedText: Color.urgent
+        onCanceled: root.resetConfirmOpen = false
+        onConfirmed: {
+          root.resetConfirmOpen = false
+          root.runDataOperation("reset-settings")
         }
       }
     }
