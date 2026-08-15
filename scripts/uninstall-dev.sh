@@ -23,7 +23,9 @@ omarchy-shell shell rescanPlugins >/dev/null 2>&1 || true
 "$project_root/bin/omapressctl" restore-theme
 
 sudo rm -f -- /usr/lib/fcitx5/libomapress.so \
-  /usr/share/fcitx5/addon/omapress.conf
+  /usr/share/fcitx5/addon/omapress.conf \
+  /usr/bin/omapress-settings \
+  /usr/share/applications/omapress-settings.desktop
 
 if [[ $purge == true ]]; then
   config_file="${XDG_CONFIG_HOME:-$HOME/.config}/fcitx5/conf/omapress.conf"

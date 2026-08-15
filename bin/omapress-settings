@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+
+set -euo pipefail
+
+plugin_id="milandicic.omapress"
+shell_bin="${OMAPRESS_SHELL_BIN:-omarchy-shell}"
+
+case "${1:-}" in
+  "") ;;
+  -h|--help)
+    echo "Usage: omapress-settings"
+    echo "Open the OmaPress settings panel in Omarchy Shell."
+    exit 0
+    ;;
+  *)
+    echo "omapress-settings: unexpected argument '$1'" >&2
+    exit 2
+    ;;
+esac
+
+command -v "$shell_bin" >/dev/null 2>&1 || {
+  echo "omapress-settings: omarchy-shell is not available" >&2
+  exit 1
+}
+
+exec "$shell_bin" shell summon "$plugin_id" '{}'

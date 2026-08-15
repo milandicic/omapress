@@ -2,6 +2,8 @@ cmake_minimum_required(VERSION 3.21)
 
 project(omapress VERSION 0.1.0 LANGUAGES CXX)
 
+include(GNUInstallDirs)
+
 find_package(Fcitx5Core 5.1 REQUIRED)
 
 add_library(omapress MODULE
@@ -25,6 +27,12 @@ install(TARGETS omapress
 )
 install(FILES "${CMAKE_CURRENT_BINARY_DIR}/omapress.conf"
   DESTINATION "${FCITX_INSTALL_PKGDATADIR}/addon"
+)
+install(PROGRAMS bin/omapress-settings
+  DESTINATION "${CMAKE_INSTALL_BINDIR}"
+)
+install(FILES data/omapress-settings.desktop
+  DESTINATION "${CMAKE_INSTALL_DATADIR}/applications"
 )
 
 include(CTest)
