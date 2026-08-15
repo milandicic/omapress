@@ -1,0 +1,443 @@
+#!/usr/bin/env bash
+
+set -euo pipefail
+
+config_home="${OMAPRESS_CONFIG_HOME:-${XDG_CONFIG_HOME:-$HOME/.config}}"
+data_home="${OMAPRESS_DATA_HOME:-${XDG_DATA_HOME:-$HOME/.local/share}}"
+state_home="${OMAPRESS_STATE_HOME:-${XDG_STATE_HOME:-$HOME/.local/state}}"
+fcitx_conf_dir="$config_home/fcitx5/conf"
+config_file="$fcitx_conf_dir/omapress.conf"
+classicui_file="$fcitx_conf_dir/classicui.conf"
+theme_dir="$data_home/fcitx5/themes/omapress"
+classicui_snapshot="$state_home/omapress/classicui.previous"
+
+usage() {
+  cat <<'EOF'
+Usage: omapressctl <command> [arguments]
+
+Commands:
+  status --json
+  set enabled <true|false>
+  set hold-delay <120-1200>
+  set allow-terminals <true|false>
+  sync-current
+  restore-theme
+  sync-theme --background HEX --foreground HEX --accent HEX --border HEX
+             --radius PX --font NAME --font-size PX --padding PX
+EOF
+}
+
+fail() {
+  echo "omapressctl: $*" >&2
+  exit 1
+}
+
+read_file_value() {
+  local file="$1" key="$2" fallback="$3"
+  if [[ ! -f $file ]]; then
+    printf '%s\n' "$fallback"
+    return
+  fi
+
+  awk -F= -v key="$key" -v fallback="$fallback" '
+    $1 == key { value = substr($0, index($0, "=") + 1) }
+    END { print value == "" ? fallback : value }
+  ' "$file"
+}
+
+read_value() {
+  read_file_value "$config_file" "$1" "$2"
+}
+
+write_value() {
+  local file="$1" key="$2" value="$3" temp_file
+  mkdir -p "$(dirname "$file")"
+  temp_file=$(mktemp "${file}.tmp.XXXXXX")
+
+  if [[ -f $file ]]; then
+    awk -v key="$key" -v value="$value" '
+      BEGIN { replaced = 0 }
+      index($0, key "=") == 1 {
+        if (!replaced) print key "=" value
+        replaced = 1
+        next
+      }
+      { print }
+      END { if (!replaced) print key "=" value }
+    ' "$file" >"$temp_file"
+  else
+    printf '%s=%s\n' "$key" "$value" >"$temp_file"
+  fi
+
+  chmod 600 "$temp_file"
+  mv "$temp_file" "$file"
+}
+
+normalize_bool() {
+  case "${1,,}" in
+    true|1|yes|on) printf 'True\n' ;;
+    false|0|no|off) printf 'False\n' ;;
+    *) fail "expected true or false, got '$1'" ;;
+  esac
+}
+
+json_bool() {
+  [[ ${1,,} == true ]] && printf 'true\n' || printf 'false\n'
+}
+
+reload_addon() {
+  [[ ${OMAPRESS_SKIP_RELOAD:-0} == 1 ]] && return
+  command -v busctl >/dev/null || return
+  busctl --user call org.fcitx.Fcitx5 /controller \
+    org.fcitx.Fcitx.Controller1 ReloadAddonConfig s omapress \
+    >/dev/null 2>&1 || true
+}
+
+reload_classicui() {
+  [[ ${OMAPRESS_SKIP_RELOAD:-0} == 1 ]] && return
+  command -v busctl >/dev/null || return
+  busctl --user call org.fcitx.Fcitx5 /controller \
+    org.fcitx.Fcitx.Controller1 ReloadAddonConfig s classicui \
+    >/dev/null 2>&1 || true
+}
+
+save_classicui_snapshot() {
+  [[ -f $classicui_snapshot ]] && return
+  mkdir -p "$(dirname "$classicui_snapshot")"
+  {
+    printf 'Font=%s\n' \
+      "$(read_file_value "$classicui_file" Font 'Sans 10')"
+    printf 'Theme=%s\n' \
+      "$(read_file_value "$classicui_file" Theme default)"
+    printf 'DarkTheme=%s\n' \
+      "$(read_file_value "$classicui_file" DarkTheme default-dark)"
+    printf 'UseDarkTheme=%s\n' \
+      "$(read_file_value "$classicui_file" UseDarkTheme False)"
+    printf 'UseAccentColor=%s\n' \
+      "$(read_file_value "$classicui_file" UseAccentColor True)"
+    printf 'Vertical Candidate List=%s\n' \
+      "$(read_file_value "$classicui_file" 'Vertical Candidate List' False)"
+  } >"$classicui_snapshot"
+  chmod 600 "$classicui_snapshot"
+}
+
+restore_theme() {
+  local source_file="$classicui_snapshot"
+
+  if [[ -f $source_file ]]; then
+    write_value "$classicui_file" Font \
+      "$(read_file_value "$source_file" Font 'Sans 10')"
+    write_value "$classicui_file" Theme \
+      "$(read_file_value "$source_file" Theme default)"
+    write_value "$classicui_file" DarkTheme \
+      "$(read_file_value "$source_file" DarkTheme default-dark)"
+    write_value "$classicui_file" UseDarkTheme \
+      "$(read_file_value "$source_file" UseDarkTheme False)"
+    write_value "$classicui_file" UseAccentColor \
+      "$(read_file_value "$source_file" UseAccentColor True)"
+    write_value "$classicui_file" "Vertical Candidate List" \
+      "$(read_file_value "$source_file" 'Vertical Candidate List' False)"
+    rm -f -- "$classicui_snapshot"
+  else
+    write_value "$classicui_file" Theme default
+    write_value "$classicui_file" DarkTheme default-dark
+    write_value "$classicui_file" UseAccentColor True
+  fi
+
+  rm -f -- "$theme_dir/theme.conf" "$theme_dir/panel.png" \
+    "$theme_dir/highlight.png"
+  rmdir "$theme_dir" 2>/dev/null || true
+  reload_classicui
+}
+
+set_setting() {
+  local key="${1:-}" raw_value="${2:-}" value
+  case "$key" in
+    enabled)
+      value=$(normalize_bool "$raw_value")
+      write_value "$config_file" Enabled "$value"
+      ;;
+    hold-delay)
+      [[ $raw_value =~ ^[0-9]+$ ]] || fail "hold delay must be an integer"
+      ((raw_value >= 120 && raw_value <= 1200)) || \
+        fail "hold delay must be between 120 and 1200 milliseconds"
+      write_value "$config_file" HoldDelay "$raw_value"
+      ;;
+    allow-terminals)
+      value=$(normalize_bool "$raw_value")
+      write_value "$config_file" AllowTerminals "$value"
+      ;;
+    *) fail "unknown setting '$key'" ;;
+  esac
+  reload_addon
+}
+
+color_is_hex() {
+  [[ $1 =~ ^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$ ]]
+}
+
+clamp_number() {
+  local value="$1" minimum="$2" maximum="$3"
+  ((value < minimum)) && value=$minimum
+  ((value > maximum)) && value=$maximum
+  printf '%s\n' "$value"
+}
+
+generate_rounded_asset() {
+  local output="$1" fill="$2" stroke="$3" radius="$4" draw_shape
+  local magick_bin="${OMAPRESS_MAGICK:-magick}"
+  command -v "$magick_bin" >/dev/null || \
+    fail "ImageMagick is required to generate rounded popup assets"
+
+  if ((radius > 0)); then
+    draw_shape="roundrectangle 1,1 62,62 ${radius},${radius}"
+  else
+    draw_shape="rectangle 1,1 62,62"
+  fi
+
+  "$magick_bin" -size 64x64 xc:none \
+    -fill "$fill" -stroke "$stroke" -strokewidth 2 \
+    -draw "$draw_shape" "$output"
+}
+
+sync_theme() {
+  local background="#1a1b26" foreground="#a9b1d6" accent="#7aa2f7"
+  local border="#7aa2f7" radius=8 font="monospace" font_size=12 padding=7
+
+  while (($#)); do
+    case "$1" in
+      --background) background="${2:?missing background}"; shift 2 ;;
+      --foreground) foreground="${2:?missing foreground}"; shift 2 ;;
+      --accent) accent="${2:?missing accent}"; shift 2 ;;
+      --border) border="${2:?missing border}"; shift 2 ;;
+      --radius) radius="${2:?missing radius}"; shift 2 ;;
+      --font) font="${2:?missing font}"; shift 2 ;;
+      --font-size) font_size="${2:?missing font size}"; shift 2 ;;
+      --padding) padding="${2:?missing padding}"; shift 2 ;;
+      *) fail "unknown theme option '$1'" ;;
+    esac
+  done
+
+  color_is_hex "$background" || fail "invalid background color '$background'"
+  color_is_hex "$foreground" || fail "invalid foreground color '$foreground'"
+  color_is_hex "$accent" || fail "invalid accent color '$accent'"
+  color_is_hex "$border" || border="$accent"
+  [[ $radius =~ ^[0-9]+$ ]] || radius=8
+  [[ $font_size =~ ^[0-9]+$ ]] || font_size=12
+  [[ $padding =~ ^[0-9]+$ ]] || padding=7
+
+  radius=$(clamp_number "$radius" 0 24)
+  font_size=$(clamp_number "$font_size" 8 36)
+  padding=$(clamp_number "$padding" 2 24)
+  local image_margin=$((radius + 3))
+  ((image_margin < 5)) && image_margin=5
+
+  mkdir -p "$theme_dir"
+  save_classicui_snapshot
+  generate_rounded_asset "$theme_dir/panel.png" "$background" "$border" "$radius"
+  generate_rounded_asset "$theme_dir/highlight.png" "$accent" "$accent" "$radius"
+
+  cat >"$theme_dir/theme.conf" <<EOF
+[Metadata]
+Name=OmaPress
+Version=1
+Author=Milan Dicic
+Description=Generated from the active Omarchy shell theme
+ScaleWithDPI=True
+
+[InputPanel]
+NormalColor=$foreground
+HighlightCandidateColor=$background
+HighlightColor=$accent
+HighlightBackgroundColor=$accent
+PageButtonAlignment=Last Candidate
+
+[InputPanel/TextMargin]
+Left=$padding
+Right=$padding
+Top=$padding
+Bottom=$padding
+
+[InputPanel/ContentMargin]
+Left=3
+Right=3
+Top=3
+Bottom=3
+
+[InputPanel/Background]
+Image=panel.png
+Color=$background
+BorderColor=$border
+BorderWidth=0
+
+[InputPanel/Background/Margin]
+Left=$image_margin
+Right=$image_margin
+Top=$image_margin
+Bottom=$image_margin
+
+[InputPanel/Highlight]
+Image=highlight.png
+Color=$accent
+
+[InputPanel/Highlight/Margin]
+Left=$image_margin
+Right=$image_margin
+Top=$image_margin
+Bottom=$image_margin
+
+[Menu]
+NormalColor=$foreground
+HighlightCandidateColor=$background
+
+[Menu/Background]
+Image=panel.png
+Color=$background
+BorderColor=$border
+BorderWidth=0
+
+[Menu/Background/Margin]
+Left=$image_margin
+Right=$image_margin
+Top=$image_margin
+Bottom=$image_margin
+
+[Menu/ContentMargin]
+Left=3
+Right=3
+Top=3
+Bottom=3
+
+[Menu/TextMargin]
+Left=$padding
+Right=$padding
+Top=$padding
+Bottom=$padding
+
+[Menu/Highlight]
+Image=highlight.png
+Color=$accent
+
+[Menu/Highlight/Margin]
+Left=$image_margin
+Right=$image_margin
+Top=$image_margin
+Bottom=$image_margin
+
+[Menu/Separator]
+Color=$border
+EOF
+
+  write_value "$classicui_file" Font "$font $font_size"
+  write_value "$classicui_file" Theme omapress
+  write_value "$classicui_file" DarkTheme omapress
+  write_value "$classicui_file" UseDarkTheme False
+  write_value "$classicui_file" UseAccentColor False
+  write_value "$classicui_file" "Vertical Candidate List" False
+  reload_classicui
+}
+
+toml_value() {
+  local file="$1" section="$2" key="$3" fallback="$4"
+  [[ -f $file ]] || { printf '%s\n' "$fallback"; return; }
+
+  awk -v wanted_section="$section" -v wanted_key="$key" \
+      -v fallback="$fallback" '
+    /^[[:space:]]*\[/ {
+      current = $0
+      gsub(/^[[:space:]]*\[|\][[:space:]]*$/, "", current)
+      next
+    }
+    current == wanted_section {
+      equals = index($0, "=")
+      if (!equals) next
+      found_key = substr($0, 1, equals - 1)
+      gsub(/^[[:space:]]+|[[:space:]]+$/, "", found_key)
+      if (found_key != wanted_key) next
+      value = substr($0, equals + 1)
+      sub(/[[:space:]]+#.*$/, "", value)
+      gsub(/^[[:space:]\"]+|[[:space:]\"]+$/, "", value)
+      print value
+      found = 1
+      exit
+    }
+    END { if (!found) print fallback }
+  ' "$file"
+}
+
+sync_current() {
+  local current_theme="$HOME/.local/state/omarchy/current/theme"
+  local colors_file="$current_theme/colors.toml"
+  local shell_file="$current_theme/shell.toml"
+  local background foreground accent border radius font font_size padding
+
+  background=$(toml_value "$shell_file" popups background \
+    "$(toml_value "$colors_file" "" background '#1a1b26')")
+  foreground=$(toml_value "$shell_file" popups text \
+    "$(toml_value "$colors_file" "" foreground '#a9b1d6')")
+  accent=$(toml_value "$colors_file" "" accent '#7aa2f7')
+  border=$(toml_value "$shell_file" popups border "$accent")
+  color_is_hex "$border" || border="$accent"
+  radius=$(hyprctl -j getoption decoration:rounding 2>/dev/null | \
+    jq -r '.int // 8' 2>/dev/null || printf '8\n')
+  font=$(omarchy font current 2>/dev/null || printf 'monospace\n')
+  font_size=$(toml_value "$shell_file" font base-size 12)
+  padding=$(toml_value "$shell_file" spacing popup-padding 7)
+
+  sync_theme \
+    --background "$background" --foreground "$foreground" \
+    --accent "$accent" --border "$border" --radius "$radius" \
+    --font "$font" --font-size "$font_size" --padding "$padding"
+}
+
+status_json() {
+  local enabled hold_delay allow_terminals addon_installed theme_ready
+  enabled=$(read_value Enabled True)
+  hold_delay=$(read_value HoldDelay 300)
+  allow_terminals=$(read_value AllowTerminals False)
+  addon_installed=false
+  theme_ready=false
+
+  [[ -f /usr/lib/fcitx5/libomapress.so && \
+     -f /usr/share/fcitx5/addon/omapress.conf ]] && addon_installed=true
+  [[ -f $theme_dir/theme.conf && -f $theme_dir/panel.png ]] && theme_ready=true
+
+  jq -n \
+    --argjson enabled "$(json_bool "$enabled")" \
+    --argjson holdDelay "$hold_delay" \
+    --argjson allowTerminals "$(json_bool "$allow_terminals")" \
+    --argjson addonInstalled "$addon_installed" \
+    --argjson themeReady "$theme_ready" \
+    --arg configPath "$config_file" \
+    '{enabled: $enabled, holdDelay: $holdDelay,
+      allowTerminals: $allowTerminals, addonInstalled: $addonInstalled,
+      themeReady: $themeReady, configPath: $configPath}'
+}
+
+command_name="${1:-}"
+shift || true
+
+case "$command_name" in
+  status)
+    [[ ${1:-} == --json ]] || fail "status currently requires --json"
+    status_json
+    ;;
+  set)
+    set_setting "${1:-}" "${2:-}"
+    ;;
+  sync-current)
+    sync_current
+    ;;
+  restore-theme)
+    restore_theme
+    ;;
+  sync-theme)
+    sync_theme "$@"
+    ;;
+  -h|--help|help|"")
+    usage
+    ;;
+  *)
+    fail "unknown command '$command_name'"
+    ;;
+esac

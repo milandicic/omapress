@@ -1,0 +1,38 @@
+cmake_minimum_required(VERSION 3.21)
+
+project(omapress VERSION 0.1.0 LANGUAGES CXX)
+
+find_package(Fcitx5Core 5.1 REQUIRED)
+
+add_library(omapress MODULE
+  src/character_map.cpp
+  src/omapress.cpp
+)
+
+target_compile_features(omapress PRIVATE cxx_std_20)
+target_compile_options(omapress PRIVATE -Wall -Wextra)
+target_link_libraries(omapress PRIVATE Fcitx5::Core)
+set_target_properties(omapress PROPERTIES
+  PREFIX "lib"
+  OUTPUT_NAME "omapress"
+)
+
+configure_file(data/omapress.conf.in omapress.conf @ONLY)
+
+install(TARGETS omapress
+  LIBRARY DESTINATION "${FCITX_INSTALL_ADDONDIR}"
+)
+install(FILES "${CMAKE_CURRENT_BINARY_DIR}/omapress.conf"
+  DESTINATION "${FCITX_INSTALL_PKGDATADIR}/addon"
+)
+
+include(CTest)
+if(BUILD_TESTING)
+  add_executable(character_map_test
+    tests/character_map_test.cpp
+    src/character_map.cpp
+  )
+  target_compile_features(character_map_test PRIVATE cxx_std_20)
+  target_include_directories(character_map_test PRIVATE src)
+  add_test(NAME character_map COMMAND character_map_test)
+endif()

@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "id": "milandicic.omapress",
+  "name": "OmaPress",
+  "version": "0.1.0",
+  "author": "Milan Dicic",
+  "license": "MIT",
+  "description": "macOS-style long-press character selection with an Omarchy-native appearance",
+  "kinds": [
+    "service",
+    "panel"
+  ],
+  "keepLoaded": true,
+  "entryPoints": {
+    "service": "omarchy/Service.qml",
+    "panel": "omarchy/Panel.qml"
+  }
+}

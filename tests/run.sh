@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+
+set -euo pipefail
+
+project_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+manual_build="$project_root/build/manual"
+compiler_bin="${CXX:-c++}"
+
+mkdir -p "$manual_build"
+
+# shellcheck disable=SC2046
+"$compiler_bin" -std=c++20 -Wall -Wextra -fPIC -shared \
+  "$project_root/src/character_map.cpp" \
+  "$project_root/src/omapress.cpp" \
+  -o "$manual_build/libomapress.so" \
+  $(pkg-config --cflags --libs Fcitx5Core Fcitx5Config)
+
+"$compiler_bin" -std=c++20 -Wall -Wextra \
+  -I"$project_root/src" \
+  "$project_root/tests/character_map_test.cpp" \
+  "$project_root/src/character_map.cpp" \
+  -o "$manual_build/character_map_test"
+
+"$manual_build/character_map_test"
+readelf -Ws "$manual_build/libomapress.so" | \
+  grep 'fcitx_addon_factory_instance_omapress' >/dev/null
+
+"$project_root/tests/ctl_test.sh"
+
+if command -v omarchy >/dev/null; then
+  omarchy plugin validate "$project_root"
+fi
+
+echo "All available OmaPress checks passed"
