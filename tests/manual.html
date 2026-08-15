@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>OmaPress manual test</title>
+  <style>
+    :root { color-scheme: dark; font-family: "JetBrainsMono Nerd Font", monospace; }
+    body { max-width: 760px; margin: 64px auto; padding: 0 24px; background: #1a1b26; color: #c0caf5; }
+    h1 { color: #7aa2f7; }
+    code { color: #bb9af7; }
+    textarea { box-sizing: border-box; width: 100%; min-height: 260px; margin-top: 18px; padding: 18px;
+      resize: vertical; border: 2px solid #3b4261; border-radius: 12px; outline: none;
+      background: #24283b; color: #c0caf5; font: 28px/1.5 "JetBrainsMono Nerd Font", monospace; }
+    textarea:focus { border-color: #7aa2f7; }
+  </style>
+</head>
+<body>
+  <h1>OmaPress manual test</h1>
+  <p>Tap <code>e</code>: it should type one ordinary <code>e</code>.</p>
+  <p>Hold <code>e</code> for about 300 ms, then press <code>2</code>: it should type only <code>é</code>.</p>
+  <p>Hold <code>c</code>, then press <code>3</code>: it should type only <code>č</code>.</p>
+  <p>Repeat the <code>e → 2</code> test in Chromium's address bar.</p>
+  <textarea autofocus spellcheck="false" placeholder="Type here…"></textarea>
+</body>
+</html>

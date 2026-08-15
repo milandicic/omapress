@@ -90,7 +90,7 @@ public:
                                 fcitx::EventType::InputContextSwitchInputMethod,
                                 fcitx::EventType::InputContextCapabilityAboutToChange}) {
             watchers_.emplace_back(instance_->watchEvent(
-                type, fcitx::EventWatcherPhase::ReservedFirst,
+                type, fcitx::EventWatcherPhase::Default,
                 [this](fcitx::Event &event) {
                     auto &contextEvent =
                         static_cast<fcitx::InputContextEvent &>(event);
@@ -100,7 +100,7 @@ public:
 
         watchers_.emplace_back(instance_->watchEvent(
             fcitx::EventType::InputContextDestroyed,
-            fcitx::EventWatcherPhase::ReservedFirst,
+            fcitx::EventWatcherPhase::Default,
             [this](fcitx::Event &event) {
                 auto &contextEvent =
                     static_cast<fcitx::InputContextEvent &>(event);

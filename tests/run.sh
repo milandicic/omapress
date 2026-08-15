@@ -25,6 +25,12 @@ mkdir -p "$manual_build"
 readelf -Ws "$manual_build/libomapress.so" | \
   grep 'fcitx_addon_factory_instance_omapress' >/dev/null
 
+if grep -Eq 'EventWatcherPhase::Reserved(First|Last)' \
+  "$project_root/src/omapress.cpp"; then
+  echo "OmaPress addons must not register handlers in Fcitx reserved phases" >&2
+  exit 1
+fi
+
 "$project_root/tests/ctl_test.sh"
 
 if command -v omarchy >/dev/null; then
