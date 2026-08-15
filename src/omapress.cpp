@@ -1,4 +1,5 @@
 #include "character_map.h"
+#include "selection_keys.h"
 
 #include <algorithm>
 #include <cctype>
@@ -331,7 +332,7 @@ private:
                 fcitx::UserInterfaceComponent::InputPanel);
             return true;
         }
-        if (sym == FcitxKey_Return || sym == FcitxKey_KP_Enter) {
+        if (commitsHighlightedCandidate(sym)) {
             const int index = list ? std::max(0, list->cursorIndex()) : 0;
             return selectIndex(inputContext, index);
         }
