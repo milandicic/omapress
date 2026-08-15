@@ -52,4 +52,10 @@ const std::vector<std::string> *candidatesFor(const std::string &base) {
     return iter == map.end() ? nullptr : &iter->second;
 }
 
+std::string candidateDisplay(const std::string &value,
+                             const std::string &selectionKey,
+                             bool numbersBelow) {
+    return numbersBelow ? value + "\n" + selectionKey : value;
+}
+
 } // namespace omapress

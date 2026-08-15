@@ -19,6 +19,7 @@ Item {
 
   property bool enabled: true
   property int holdDelay: 300
+  property bool numbersBelow: true
   property bool allowTerminals: false
   property bool addonInstalled: false
   property bool themeReady: false
@@ -73,6 +74,7 @@ Item {
           var data = JSON.parse(String(text || "{}"))
           root.enabled = data.enabled === true
           root.holdDelay = Number(data.holdDelay || 300)
+          root.numbersBelow = data.numbersBelow !== false
           root.allowTerminals = data.allowTerminals === true
           root.addonInstalled = data.addonInstalled === true
           root.themeReady = data.themeReady === true
@@ -125,7 +127,7 @@ Item {
     title: "OmaPress settings"
     color: Color.popups.background
     implicitWidth: Style.space(560)
-    implicitHeight: Style.space(480)
+    implicitHeight: Style.space(560)
     minimumSize: Qt.size(460, 400)
 
     onVisibleChanged: {
@@ -226,6 +228,39 @@ Item {
           }
 
           Item { Layout.fillWidth: true }
+        }
+
+        RowLayout {
+          Layout.fillWidth: true
+          spacing: Style.spacing.controlGap
+
+          ColumnLayout {
+            Layout.fillWidth: true
+            spacing: Style.spacing.labelGap
+            Text {
+              text: "Numbers below characters"
+              color: Color.popups.text
+              font.family: Style.font.family
+              font.pixelSize: Style.font.body
+            }
+            Text {
+              text: "macOS-style two-line cells; turn off for compact inline labels."
+              color: Qt.darker(Color.popups.text, 1.4)
+              font.family: Style.font.family
+              font.pixelSize: Style.font.caption
+            }
+          }
+
+          ToggleSwitch {
+            checked: root.numbersBelow
+            busy: root.busy
+            foreground: Color.popups.text
+            accent: Color.accent
+            onToggled: {
+              root.numbersBelow = !root.numbersBelow
+              root.applySetting("numbers-below", root.numbersBelow)
+            }
+          }
         }
 
         RowLayout {

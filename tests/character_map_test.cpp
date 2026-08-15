@@ -20,5 +20,8 @@ int main() {
 
     assert(omapress::candidatesFor("q") == nullptr);
     assert(omapress::candidatesFor("1") == nullptr);
+
+    assert(omapress::candidateDisplay("é", "2", true) == "é\n2");
+    assert(omapress::candidateDisplay("é", "2", false) == "é");
     return 0;
 }

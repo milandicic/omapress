@@ -19,6 +19,7 @@ Commands:
   status --json
   set enabled <true|false>
   set hold-delay <120-1200>
+  set numbers-below <true|false>
   set allow-terminals <true|false>
   sync-current
   restore-theme
@@ -166,6 +167,10 @@ set_setting() {
     allow-terminals)
       value=$(normalize_bool "$raw_value")
       write_value "$config_file" AllowTerminals "$value"
+      ;;
+    numbers-below)
+      value=$(normalize_bool "$raw_value")
+      write_value "$config_file" NumbersBelow "$value"
       ;;
     *) fail "unknown setting '$key'" ;;
   esac
@@ -391,9 +396,10 @@ sync_current() {
 }
 
 status_json() {
-  local enabled hold_delay allow_terminals addon_installed theme_ready
+  local enabled hold_delay numbers_below allow_terminals addon_installed theme_ready
   enabled=$(read_value Enabled True)
   hold_delay=$(read_value HoldDelay 300)
+  numbers_below=$(read_value NumbersBelow True)
   allow_terminals=$(read_value AllowTerminals False)
   addon_installed=false
   theme_ready=false
@@ -405,11 +411,12 @@ status_json() {
   jq -n \
     --argjson enabled "$(json_bool "$enabled")" \
     --argjson holdDelay "$hold_delay" \
+    --argjson numbersBelow "$(json_bool "$numbers_below")" \
     --argjson allowTerminals "$(json_bool "$allow_terminals")" \
     --argjson addonInstalled "$addon_installed" \
     --argjson themeReady "$theme_ready" \
     --arg configPath "$config_file" \
-    '{enabled: $enabled, holdDelay: $holdDelay,
+    '{enabled: $enabled, holdDelay: $holdDelay, numbersBelow: $numbersBelow,
       allowTerminals: $allowTerminals, addonInstalled: $addonInstalled,
       themeReady: $themeReady, configPath: $configPath}'
 }

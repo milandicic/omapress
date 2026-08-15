@@ -41,6 +41,9 @@ FCITX_CONFIGURATION(
     fcitx::Option<int, fcitx::IntConstrain> holdDelay{
         this, "HoldDelay", _("Hold delay in milliseconds"), 300,
         fcitx::IntConstrain(120, 1200)};
+    fcitx::Option<bool> numbersBelow{
+        this, "NumbersBelow", _("Show selection numbers below characters"),
+        true};
     fcitx::Option<bool> allowTerminals{
         this, "AllowTerminals", _("Enable in terminal fields"), false};
     fcitx::Option<std::vector<std::string>> blocklist{
@@ -54,8 +57,8 @@ class OmaPress;
 
 class OmaPressCandidate final : public fcitx::CandidateWord {
 public:
-    OmaPressCandidate(OmaPress *owner, std::string value)
-        : CandidateWord(fcitx::Text(value)), owner_(owner),
+    OmaPressCandidate(OmaPress *owner, std::string value, std::string display)
+        : CandidateWord(fcitx::Text(std::move(display))), owner_(owner),
           value_(std::move(value)) {}
 
     void select(fcitx::InputContext *inputContext) const override;
@@ -246,9 +249,13 @@ private:
         labels.reserve(candidates->size());
 
         for (std::size_t index = 0; index < candidates->size(); ++index) {
-            labels.emplace_back(index == 9 ? "0" : std::to_string(index + 1));
-            candidateList->append<OmaPressCandidate>(this,
-                                                     candidates->at(index));
+            const auto selectionKey =
+                index == 9 ? "0" : std::to_string(index + 1);
+            labels.emplace_back(*config_.numbersBelow ? "" : selectionKey);
+            candidateList->append<OmaPressCandidate>(
+                this, candidates->at(index),
+                candidateDisplay(candidates->at(index), selectionKey,
+                                 *config_.numbersBelow));
         }
 
         candidateList->setLabels(labels);

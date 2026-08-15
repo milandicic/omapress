@@ -17,13 +17,17 @@ export OMAPRESS_SKIP_RELOAD=1
 
 ctl="$project_root/bin/omapressctl"
 
+jq -e '.numbersBelow == true' < <("$ctl" status --json) >/dev/null
+
 "$ctl" set enabled false
 "$ctl" set hold-delay 420
+"$ctl" set numbers-below false
 "$ctl" set allow-terminals true
 
 config_file="$OMAPRESS_CONFIG_HOME/fcitx5/conf/omapress.conf"
 grep -qx 'Enabled=False' "$config_file"
 grep -qx 'HoldDelay=420' "$config_file"
+grep -qx 'NumbersBelow=False' "$config_file"
 grep -qx 'AllowTerminals=True' "$config_file"
 
 "$ctl" sync-theme \
@@ -41,7 +45,8 @@ grep -qx 'Font=JetBrainsMono Nerd Font 12' \
 
 status=$("$ctl" status --json)
 jq -e '.enabled == false and .holdDelay == 420 and
-       .allowTerminals == true and .themeReady == true' <<<"$status" >/dev/null
+       .numbersBelow == false and .allowTerminals == true and
+       .themeReady == true' <<<"$status" >/dev/null
 
 "$ctl" restore-theme
 grep -qx 'Theme=default' "$OMAPRESS_CONFIG_HOME/fcitx5/conf/classicui.conf"
