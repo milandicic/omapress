@@ -188,7 +188,7 @@ Item {
               font.bold: true
             }
             Text {
-              text: "Uses preedit, so ordinary application text is never deleted."
+              text: "Holds pending keys internally, so application text is never deleted."
               color: Qt.darker(Color.popups.text, 1.4)
               font.family: Style.font.family
               font.pixelSize: Style.font.caption

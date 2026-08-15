@@ -31,6 +31,11 @@ if grep -Eq 'EventWatcherPhase::Reserved(First|Last)' \
   exit 1
 fi
 
+if grep -q 'setClientPreedit' "$project_root/src/omapress.cpp"; then
+  echo "Pending OmaPress text must stay internal to avoid client preedit marks" >&2
+  exit 1
+fi
+
 "$project_root/tests/ctl_test.sh"
 
 if command -v omarchy >/dev/null; then

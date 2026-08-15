@@ -184,22 +184,11 @@ private:
         return fcitx::Key::keySymToUTF8(event.key().sym());
     }
 
-    void updatePreedit(fcitx::InputContext *inputContext,
-                       const std::string &base) {
-        fcitx::Text preedit(base, fcitx::TextFormatFlag::Underline);
-        preedit.setCursor(static_cast<int>(base.size()));
-        inputContext->inputPanel().setClientPreedit(preedit);
-        inputContext->updatePreedit();
-        inputContext->updateUserInterface(
-            fcitx::UserInterfaceComponent::InputPanel);
-    }
-
     void clearPanel(fcitx::InputContext *inputContext) {
         if (!inputContext) {
             return;
         }
         inputContext->inputPanel().reset();
-        inputContext->updatePreedit();
         inputContext->updateUserInterface(
             fcitx::UserInterfaceComponent::InputPanel);
     }
@@ -220,7 +209,6 @@ private:
         auto &state = states_[inputContext];
         state.phase = HoldPhase::Pressed;
         state.base = base;
-        updatePreedit(inputContext, state.base);
 
         const auto deadline =
             fcitx::now(CLOCK_MONOTONIC) +
@@ -252,7 +240,6 @@ private:
 
         stateIter->second.phase = HoldPhase::Selecting;
         inputContext->inputPanel().reset();
-        updatePreedit(inputContext, stateIter->second.base);
 
         auto candidateList = std::make_unique<fcitx::CommonCandidateList>();
         std::vector<std::string> labels;

@@ -7,10 +7,14 @@ Omarchy colors, font, spacing, and corner rounding.
 
 ## Why it has two parts
 
-The Fcitx addon owns key filtering, preedit, candidate selection, and caret
-positioning. The Omarchy shell plugin owns settings and live appearance
+The Fcitx addon owns key filtering, pending-key state, candidate selection,
+and caret positioning. The Omarchy shell plugin owns settings and live appearance
 synchronization. This avoids the surrounding-text deletion used by Fcitx's
 stock long-press feature, which is unreliable in Chromium address bars.
+
+Pending letters stay internal until key-up or the hold threshold. OmaPress
+does not send client preedit text, so fast typing does not leave a transient
+composition underline behind the caret.
 
 ## Current status
 
