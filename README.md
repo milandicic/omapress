@@ -35,6 +35,8 @@ This repository is an early functional prototype. It includes:
   application;
 - Compact, Normal, and Large popup sizing that scales candidate text and
   spacing while preserving the active Omarchy theme;
+- versioned JSON export/import for settings and mappings, plus a confirmed
+  reset to safe defaults;
 - a generated Fcitx Classic UI theme with rounded PNG assets;
 - development install/uninstall scripts and Arch packaging metadata.
 
