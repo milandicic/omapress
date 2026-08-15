@@ -20,6 +20,9 @@ ctl="$project_root/bin/omapressctl"
 jq -e '.numbersBelow == true' < <("$ctl" status --json) >/dev/null
 jq -e '.mappings.e == ["è", "é", "ê", "ë", "ē", "ė", "ę", "ě", "ĕ"]' \
   < <("$ctl" mappings --json) >/dev/null
+jq -e '.active == "macos-default" and
+       ([.presets[].value] | index("western-european") != null)' \
+  < <("$ctl" presets --json) >/dev/null
 
 "$ctl" set enabled false
 "$ctl" set hold-delay 420
@@ -51,6 +54,19 @@ fi
 "$ctl" set mapping e '["ę", "é", "€"]' false
 jq -e '.mappings.e == ["ę", "é", "€"] and (.disabled | index("e") != null)' \
   < <("$ctl" mappings --json) >/dev/null
+jq -e '.active == "custom"' < <("$ctl" presets --json) >/dev/null
+
+"$ctl" apply-preset western-european
+jq -e '.mappings.e == ["è", "é", "ê", "ë"] and
+       .mappings.g == null and .disabled == []' \
+  < <("$ctl" mappings --json) >/dev/null
+jq -e '.active == "western-european"' \
+  < <("$ctl" presets --json) >/dev/null
+
+if "$ctl" apply-preset custom >/dev/null 2>&1; then
+  echo "Custom must not be treated as an applyable preset" >&2
+  exit 1
+fi
 
 "$ctl" sync-theme \
   --background '#1a1b26' --foreground '#a9b1d6' \
