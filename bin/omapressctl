@@ -24,6 +24,7 @@ Commands:
   set enabled <true|false>
   set hold-delay <120-1200>
   set numbers-below <true|false>
+  set popup-size <compact|normal|large>
   set allow-terminals <true|false>
   set mapping <held-character> '<JSON character array>' <true|false>
   mappings --json
@@ -492,6 +493,15 @@ set_setting() {
       value=$(normalize_bool "$raw_value")
       write_value "$config_file" NumbersBelow "$value"
       ;;
+    popup-size)
+      case "${raw_value,,}" in
+        compact) value=Compact ;;
+        normal) value=Normal ;;
+        large) value=Large ;;
+        *) fail "popup size must be compact, normal, or large" ;;
+      esac
+      write_value "$config_file" PopupSize "$value"
+      ;;
     mapping)
       set_mapping "$raw_value" "$extra_value" "${4:-}"
       return
@@ -536,6 +546,7 @@ generate_rounded_asset() {
 sync_theme() {
   local background="#1a1b26" foreground="#a9b1d6" accent="#7aa2f7"
   local border="#7aa2f7" radius=8 font="monospace" font_size=12 padding=7
+  local popup_size content_padding=3
 
   while (($#)); do
     case "$1" in
@@ -562,6 +573,20 @@ sync_theme() {
   radius=$(clamp_number "$radius" 0 24)
   font_size=$(clamp_number "$font_size" 8 36)
   padding=$(clamp_number "$padding" 2 24)
+  popup_size=$(read_value PopupSize Normal)
+  case "${popup_size,,}" in
+    compact)
+      font_size=$(clamp_number "$((font_size - 1))" 8 36)
+      padding=$(clamp_number "$((padding - 2))" 2 24)
+      content_padding=2
+      ;;
+    large)
+      font_size=$(clamp_number "$((font_size + 4))" 8 36)
+      padding=$(clamp_number "$((padding + 4))" 2 24)
+      content_padding=5
+      ;;
+    *) content_padding=3 ;;
+  esac
   local image_margin=$((radius + 3))
   ((image_margin < 5)) && image_margin=5
 
@@ -592,10 +617,10 @@ Top=$padding
 Bottom=$padding
 
 [InputPanel/ContentMargin]
-Left=3
-Right=3
-Top=3
-Bottom=3
+Left=$content_padding
+Right=$content_padding
+Top=$content_padding
+Bottom=$content_padding
 
 [InputPanel/Background]
 Image=panel.png
@@ -636,10 +661,10 @@ Top=$image_margin
 Bottom=$image_margin
 
 [Menu/ContentMargin]
-Left=3
-Right=3
-Top=3
-Bottom=3
+Left=$content_padding
+Right=$content_padding
+Top=$content_padding
+Bottom=$content_padding
 
 [Menu/TextMargin]
 Left=$padding
@@ -724,10 +749,12 @@ sync_current() {
 }
 
 status_json() {
-  local enabled hold_delay numbers_below allow_terminals addon_installed theme_ready
+  local enabled hold_delay numbers_below popup_size allow_terminals
+  local addon_installed theme_ready
   enabled=$(read_value Enabled True)
   hold_delay=$(read_value HoldDelay 300)
   numbers_below=$(read_value NumbersBelow True)
+  popup_size=$(read_value PopupSize Normal)
   allow_terminals=$(read_value AllowTerminals False)
   addon_installed=false
   theme_ready=false
@@ -740,11 +767,13 @@ status_json() {
     --argjson enabled "$(json_bool "$enabled")" \
     --argjson holdDelay "$hold_delay" \
     --argjson numbersBelow "$(json_bool "$numbers_below")" \
+    --arg popupSize "${popup_size,,}" \
     --argjson allowTerminals "$(json_bool "$allow_terminals")" \
     --argjson addonInstalled "$addon_installed" \
     --argjson themeReady "$theme_ready" \
     --arg configPath "$config_file" \
     '{enabled: $enabled, holdDelay: $holdDelay, numbersBelow: $numbersBelow,
+      popupSize: $popupSize,
       allowTerminals: $allowTerminals, addonInstalled: $addonInstalled,
       themeReady: $themeReady, configPath: $configPath}'
 }

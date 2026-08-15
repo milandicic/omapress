@@ -18,7 +18,8 @@ export OMAPRESS_ACTIVE_APPLICATION_JSON='{"id":"test.editor","name":"Test Editor
 
 ctl="$project_root/bin/omapressctl"
 
-jq -e '.numbersBelow == true' < <("$ctl" status --json) >/dev/null
+jq -e '.numbersBelow == true and .popupSize == "normal"' \
+  < <("$ctl" status --json) >/dev/null
 jq -e '.mappings.e == ["è", "é", "ê", "ë", "ē", "ė", "ę", "ě", "ĕ"]' \
   < <("$ctl" mappings --json) >/dev/null
 jq -e '.active == "macos-default" and
@@ -32,12 +33,19 @@ jq -e '.active.id == "test.editor" and .active.name == "Test Editor" and
 "$ctl" set hold-delay 420
 "$ctl" set numbers-below false
 "$ctl" set allow-terminals true
+"$ctl" set popup-size large
 
 config_file="$OMAPRESS_CONFIG_HOME/fcitx5/conf/omapress.conf"
 grep -qx 'Enabled=False' "$config_file"
 grep -qx 'HoldDelay=420' "$config_file"
 grep -qx 'NumbersBelow=False' "$config_file"
 grep -qx 'AllowTerminals=True' "$config_file"
+grep -qx 'PopupSize=Large' "$config_file"
+
+if "$ctl" set popup-size enormous >/dev/null 2>&1; then
+  echo "unsupported popup sizes must be rejected" >&2
+  exit 1
+fi
 
 "$ctl" set mapping e '["ę", "é", "€"]' true
 jq -e '.mappings.e == ["ę", "é", "€"] and (.disabled | index("e") | not)' \
@@ -91,12 +99,15 @@ test -s "$theme_dir/theme.conf"
 test -s "$theme_dir/panel.png"
 test -s "$theme_dir/highlight.png"
 grep -qx 'Theme=omapress' "$OMAPRESS_CONFIG_HOME/fcitx5/conf/classicui.conf"
-grep -qx 'Font=JetBrainsMono Nerd Font 12' \
+grep -qx 'Font=JetBrainsMono Nerd Font 16' \
   "$OMAPRESS_CONFIG_HOME/fcitx5/conf/classicui.conf"
+grep -qx 'Top=12' "$theme_dir/theme.conf"
+grep -qx 'Left=5' "$theme_dir/theme.conf"
 
 status=$("$ctl" status --json)
 jq -e '.enabled == false and .holdDelay == 430 and
        .numbersBelow == false and .allowTerminals == true and
+       .popupSize == "large" and
        .themeReady == true' <<<"$status" >/dev/null
 
 "$ctl" restore-theme

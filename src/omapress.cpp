@@ -14,6 +14,7 @@
 #include <time.h>
 
 #include <fcitx-config/configuration.h>
+#include <fcitx-config/enum.h>
 #include <fcitx-config/iniparser.h>
 #include <fcitx-config/option.h>
 #include <fcitx-utils/capabilityflags.h>
@@ -36,6 +37,8 @@
 
 namespace omapress {
 
+FCITX_CONFIG_ENUM(PopupSize, Compact, Normal, Large)
+
 FCITX_CONFIGURATION(
     OmaPressConfig,
     fcitx::Option<bool> enabled{this, "Enabled", _("Enable OmaPress"), true};
@@ -45,6 +48,8 @@ FCITX_CONFIGURATION(
     fcitx::Option<bool> numbersBelow{
         this, "NumbersBelow", _("Show selection numbers below characters"),
         true};
+    fcitx::Option<PopupSize> popupSize{
+        this, "PopupSize", _("Candidate popup size"), PopupSize::Normal};
     fcitx::Option<bool> allowTerminals{
         this, "AllowTerminals", _("Enable in terminal fields"), false};
     fcitx::Option<std::vector<std::string>> characterMappings{
