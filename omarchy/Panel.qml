@@ -25,6 +25,7 @@ Item {
   property bool themeReady: false
   property bool busy: false
   property bool mappingBusy: false
+  property bool presetBusy: false
   property string message: ""
   property bool mappingEditorOpen: false
   property var mappings: ({})
@@ -33,6 +34,8 @@ Item {
   property var mappingOptions: []
   property string selectedMappingKey: "a"
   property bool selectedMappingEnabled: true
+  property var presetOptions: []
+  property string selectedPreset: "macos-default"
 
   function open(payloadJson) {
     closingFromHost = false
@@ -60,10 +63,15 @@ Item {
     if (!mappingsProcess.running) mappingsProcess.running = true
   }
 
+  function refreshPresets() {
+    if (!presetsProcess.running) presetsProcess.running = true
+  }
+
   function openMappingEditor() {
     mappingEditorOpen = true
     message = ""
     refreshMappings()
+    refreshPresets()
   }
 
   function closeMappingEditor() {
@@ -113,6 +121,22 @@ Item {
       String(selectedMappingEnabled)
     ]
     mappingSettingProcess.running = true
+  }
+
+  function presetDescription() {
+    for (var i = 0; i < presetOptions.length; i++) {
+      if (presetOptions[i].value === selectedPreset)
+        return String(presetOptions[i].description || "")
+    }
+    return ""
+  }
+
+  function applyPreset() {
+    if (presetSettingProcess.running || selectedPreset === "custom") return
+    presetBusy = true
+    message = ""
+    presetSettingProcess.command = [ctlPath, "apply-preset", selectedPreset]
+    presetSettingProcess.running = true
   }
 
   function applySetting(key, value) {
@@ -214,6 +238,46 @@ Item {
       root.mappingBusy = false
       if (exitCode === 0) root.message = "Character mapping saved"
       root.refreshMappings()
+      root.refreshPresets()
+    }
+  }
+
+  Process {
+    id: presetsProcess
+    command: [root.ctlPath, "presets", "--json"]
+
+    stdout: StdioCollector {
+      waitForEnd: true
+      onStreamFinished: {
+        try {
+          var data = JSON.parse(String(text || "{}"))
+          root.presetOptions = data.presets || []
+          root.selectedPreset = String(data.active || "custom")
+        } catch (error) {
+          root.message = "Could not read language presets"
+        }
+      }
+    }
+
+    onExited: function(exitCode) {
+      if (exitCode !== 0) root.message = "Language presets are unavailable"
+    }
+  }
+
+  Process {
+    id: presetSettingProcess
+
+    stderr: StdioCollector {
+      waitForEnd: true
+      onStreamFinished: if (String(text || "").trim() !== "")
+        root.message = String(text).trim()
+    }
+
+    onExited: function(exitCode) {
+      root.presetBusy = false
+      if (exitCode === 0) root.message = "Language preset applied"
+      root.refreshMappings()
+      root.refreshPresets()
     }
   }
 
@@ -534,6 +598,43 @@ Item {
           color: Qt.darker(Color.popups.text, 1.4)
           font.family: Style.font.family
           font.pixelSize: Style.font.bodySmall
+          wrapMode: Text.WordWrap
+        }
+
+        RowLayout {
+          Layout.fillWidth: true
+          spacing: Style.spacing.controlGap
+
+          Dropdown {
+            Layout.preferredWidth: Style.space(240)
+            label: "Language preset"
+            value: root.selectedPreset
+            options: root.presetOptions
+            foreground: Color.popups.text
+            background: Color.popups.background
+            accent: Color.accent
+            onChanged: function(value) { root.selectedPreset = value }
+          }
+
+          Button {
+            text: root.presetBusy ? "Applying…" : "Apply preset"
+            bordered: true
+            focusable: true
+            foreground: Color.popups.text
+            accent: Color.accent
+            enabled: !root.presetBusy && root.selectedPreset !== "custom"
+            onClicked: root.applyPreset()
+          }
+
+          Item { Layout.fillWidth: true }
+        }
+
+        Text {
+          Layout.fillWidth: true
+          text: root.presetDescription()
+          color: Qt.darker(Color.popups.text, 1.4)
+          font.family: Style.font.family
+          font.pixelSize: Style.font.caption
           wrapMode: Text.WordWrap
         }
 

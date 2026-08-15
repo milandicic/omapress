@@ -1,0 +1,88 @@
+{
+  "presets": [
+    {
+      "id": "macos-default",
+      "name": "macOS Default",
+      "description": "The complete OmaPress character set and existing default behavior.",
+      "source": "default"
+    },
+    {
+      "id": "western-european",
+      "name": "Western European",
+      "description": "A focused set for English, French, German, Spanish, Portuguese, Dutch, and related languages.",
+      "mappings": {
+        "a": ["à", "á", "â", "ä", "æ", "ã", "å"],
+        "c": ["ç"],
+        "e": ["è", "é", "ê", "ë"],
+        "i": ["ì", "í", "î", "ï"],
+        "n": ["ñ"],
+        "o": ["ò", "ó", "ô", "ö", "õ", "ø", "œ"],
+        "s": ["ß"],
+        "u": ["ù", "ú", "û", "ü"],
+        "y": ["ý", "ÿ"],
+        "A": ["À", "Á", "Â", "Ä", "Æ", "Ã", "Å"],
+        "C": ["Ç"],
+        "E": ["È", "É", "Ê", "Ë"],
+        "I": ["Ì", "Í", "Î", "Ï"],
+        "N": ["Ñ"],
+        "O": ["Ò", "Ó", "Ô", "Ö", "Õ", "Ø", "Œ"],
+        "U": ["Ù", "Ú", "Û", "Ü"],
+        "Y": ["Ý", "Ÿ"]
+      }
+    },
+    {
+      "id": "central-south-slavic",
+      "name": "Central/South Slavic",
+      "description": "Czech, Slovak, Polish, Croatian, Serbian, Bosnian, Slovenian, and related Latin alphabets.",
+      "mappings": {
+        "a": ["ą"],
+        "c": ["ć", "č"],
+        "d": ["ď", "đ"],
+        "e": ["ę", "ě"],
+        "l": ["ł", "ľ", "ĺ"],
+        "n": ["ń", "ň"],
+        "o": ["ó"],
+        "r": ["ř", "ŕ"],
+        "s": ["ś", "š"],
+        "t": ["ť"],
+        "u": ["ů"],
+        "z": ["ź", "ż", "ž"],
+        "A": ["Ą"],
+        "C": ["Ć", "Č"],
+        "D": ["Ď", "Đ"],
+        "E": ["Ę", "Ě"],
+        "L": ["Ł", "Ľ", "Ĺ"],
+        "N": ["Ń", "Ň"],
+        "O": ["Ó"],
+        "R": ["Ř", "Ŕ"],
+        "S": ["Ś", "Š"],
+        "T": ["Ť"],
+        "U": ["Ů"],
+        "Z": ["Ź", "Ż", "Ž"]
+      }
+    },
+    {
+      "id": "nordic",
+      "name": "Nordic",
+      "description": "Danish, Finnish, Icelandic, Norwegian, and Swedish characters without unrelated candidates.",
+      "mappings": {
+        "a": ["á", "ä", "æ", "å"],
+        "d": ["ð"],
+        "e": ["é"],
+        "i": ["í"],
+        "o": ["ó", "ö", "ø"],
+        "t": ["þ"],
+        "u": ["ú", "ü"],
+        "y": ["ý"],
+        "A": ["Á", "Ä", "Æ", "Å"],
+        "D": ["Ð"],
+        "E": ["É"],
+        "I": ["Í"],
+        "O": ["Ó", "Ö", "Ø"],
+        "T": ["Þ"],
+        "U": ["Ú", "Ü"],
+        "Y": ["Ý"]
+      }
+    }
+  ]
+}
