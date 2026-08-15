@@ -58,4 +58,4 @@ fi
 echo
 echo "OmaPress development installation is ready."
 echo "Open settings with:"
-echo "  omarchy-shell shell summon $plugin_id '{}'"
+echo "  omapress-settings"

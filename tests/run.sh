@@ -40,6 +40,11 @@ if grep -q 'setClientPreedit' "$project_root/src/omapress.cpp"; then
 fi
 
 "$project_root/tests/ctl_test.sh"
+"$project_root/tests/settings_launcher_test.sh"
+
+if command -v desktop-file-validate >/dev/null; then
+  desktop-file-validate "$project_root/data/omapress-settings.desktop"
+fi
 
 if command -v omarchy >/dev/null; then
   omarchy plugin validate "$project_root"

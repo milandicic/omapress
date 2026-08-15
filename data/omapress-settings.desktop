@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=OmaPress Settings
+GenericName=Character Picker Settings
+Comment=Configure long-press characters, timing, layout, and application rules
+Exec=omapress-settings
+Icon=input-keyboard
+Terminal=false
+Categories=Settings;
+Keywords=keyboard;character;accent;long press;fcitx;
+StartupNotify=false

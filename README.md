@@ -76,8 +76,24 @@ theme, and restarts Fcitx.
 Open settings with:
 
 ```bash
-omarchy-shell shell summon milandicic.omapress '{}'
+omapress-settings
 ```
+
+The installed desktop entry also makes **OmaPress Settings** available in the
+application launcher. During development, before the command is installed, use
+`./bin/omapress-settings` from the checkout.
+
+For an optional keyboard shortcut, first check your current bindings with
+`omarchy menu keybindings --print`, then add a free combination to
+`~/.config/hypr/bindings.lua`. For example, if `SUPER + ALT + O` is free on
+your system:
+
+```lua
+o.bind("SUPER + ALT + O", "OmaPress settings", "omapress-settings")
+```
+
+Hyprland reloads the Lua configuration automatically. Confirm the change with
+`hyprctl reload` followed by `hyprctl configerrors`.
 
 Remove the development installation while retaining user settings:
 
