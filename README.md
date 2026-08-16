@@ -31,6 +31,8 @@ This repository is an early functional prototype. It includes:
   controls;
 - macOS Default, Western European, Central/South Slavic, and Nordic character
   presets, plus automatic Custom detection;
+- application rules with an editable blocklist and a shortcut for the active
+  application;
 - a generated Fcitx Classic UI theme with rounded PNG assets;
 - development install/uninstall scripts and Arch packaging metadata.
 

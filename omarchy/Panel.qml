@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Controls as QQC
 import QtQuick.Layouts
 import Quickshell
 import Quickshell.Io
@@ -28,6 +29,7 @@ Item {
   property bool presetBusy: false
   property string message: ""
   property bool mappingEditorOpen: false
+  property bool applicationRulesOpen: false
   property var mappings: ({})
   property var defaultMappings: ({})
   property var disabledMappings: []
@@ -39,9 +41,12 @@ Item {
   property int candidateDropIndex: -1
   property var presetOptions: []
   property string selectedPreset: "macos-default"
+  property bool applicationBusy: false
 
   function open(payloadJson) {
     closingFromHost = false
+    mappingEditorOpen = false
+    applicationRulesOpen = false
     window.visible = true
     refresh()
     Qt.callLater(function() { if (window.visible) focusScope.forceActiveFocus() })
@@ -71,6 +76,7 @@ Item {
   }
 
   function openMappingEditor() {
+    applicationRulesOpen = false
     mappingEditorOpen = true
     message = ""
     refreshMappings()
@@ -80,6 +86,49 @@ Item {
   function closeMappingEditor() {
     mappingEditorOpen = false
     message = ""
+  }
+
+  function refreshApplications() {
+    if (!applicationsProcess.running) applicationsProcess.running = true
+  }
+
+  function openApplicationRules() {
+    mappingEditorOpen = false
+    applicationRulesOpen = true
+    message = ""
+    refreshApplications()
+  }
+
+  function closeApplicationRules() {
+    applicationRulesOpen = false
+    message = ""
+  }
+
+  function applicationIsBlocked(program) {
+    var wanted = String(program || "").toLowerCase()
+    for (var i = 0; i < blocklistModel.count; i++) {
+      if (String(blocklistModel.get(i).program).toLowerCase() === wanted)
+        return true
+    }
+    return false
+  }
+
+  function setApplicationBlocked(program, blocked) {
+    program = String(program || "").trim()
+    if (program === "" || applicationSettingProcess.running) return
+    applicationBusy = true
+    message = ""
+    applicationSettingProcess.command = [
+      ctlPath, "set", "blocked-application", program, String(blocked)
+    ]
+    applicationSettingProcess.running = true
+  }
+
+  function addApplicationRule() {
+    var program = String(newApplication.text || "").trim()
+    if (program === "") return
+    setApplicationBlocked(program, true)
+    newApplication.text = ""
   }
 
   function loadSelectedMapping() {
@@ -257,6 +306,55 @@ Item {
   }
 
   Process {
+    id: applicationsProcess
+    command: [root.ctlPath, "applications", "--json"]
+
+    stdout: StdioCollector {
+      waitForEnd: true
+      onStreamFinished: {
+        try {
+          var data = JSON.parse(String(text || "{}"))
+          openApplicationsModel.clear()
+          var openValues = data.open || []
+          for (var openIndex = 0; openIndex < openValues.length; openIndex++) {
+            var openApplication = openValues[openIndex] || ({})
+            openApplicationsModel.append({
+              program: String(openApplication.id || ""),
+              name: String(openApplication.name || openApplication.id || "")
+            })
+          }
+          blocklistModel.clear()
+          var values = data.blocklist || []
+          for (var i = 0; i < values.length; i++)
+            blocklistModel.append({ program: String(values[i]) })
+        } catch (error) {
+          root.message = "Could not read application rules"
+        }
+      }
+    }
+
+    onExited: function(exitCode) {
+      if (exitCode !== 0) root.message = "Application rules are unavailable"
+    }
+  }
+
+  Process {
+    id: applicationSettingProcess
+
+    stderr: StdioCollector {
+      waitForEnd: true
+      onStreamFinished: if (String(text || "").trim() !== "")
+        root.message = String(text).trim()
+    }
+
+    onExited: function(exitCode) {
+      root.applicationBusy = false
+      if (exitCode === 0) root.message = "Application rule saved"
+      root.refreshApplications()
+    }
+  }
+
+  Process {
     id: settingProcess
 
     stderr: StdioCollector {
@@ -360,6 +458,8 @@ Item {
   }
 
   ListModel { id: candidateModel }
+  ListModel { id: openApplicationsModel }
+  ListModel { id: blocklistModel }
 
   Process {
     id: themeProcess
@@ -396,15 +496,18 @@ Item {
       id: focusScope
       anchors.fill: parent
       focus: true
-      Keys.onEscapePressed: root.mappingEditorOpen
-        ? root.closeMappingEditor() : root.requestClose()
+      Keys.onEscapePressed: {
+        if (root.mappingEditorOpen) root.closeMappingEditor()
+        else if (root.applicationRulesOpen) root.closeApplicationRules()
+        else root.requestClose()
+      }
 
       ColumnLayout {
         id: settingsPage
         anchors.fill: parent
         anchors.margins: Style.spacing.panelPadding
         spacing: Style.spacing.panelGap
-        visible: !root.mappingEditorOpen
+        visible: !root.mappingEditorOpen && !root.applicationRulesOpen
 
         ColumnLayout {
           Layout.fillWidth: true
@@ -609,7 +712,7 @@ Item {
           spacing: Style.spacing.controlGap
 
           Button {
-            text: "Character mappings…"
+            text: "Mappings…"
             bordered: true
             focusable: true
             foreground: Color.popups.text
@@ -618,7 +721,16 @@ Item {
           }
 
           Button {
-            text: "Synchronize appearance"
+            text: "App rules…"
+            bordered: true
+            focusable: true
+            foreground: Color.popups.text
+            accent: Color.accent
+            onClicked: root.openApplicationRules()
+          }
+
+          Button {
+            text: "Sync appearance"
             bordered: true
             focusable: true
             foreground: Color.popups.text
@@ -636,6 +748,250 @@ Item {
             accent: Color.accent
             onClicked: root.requestClose()
           }
+        }
+      }
+
+      ColumnLayout {
+        id: applicationsPage
+        anchors.fill: parent
+        anchors.margins: Style.spacing.panelPadding
+        spacing: Style.spacing.panelGap
+        visible: root.applicationRulesOpen
+
+        RowLayout {
+          Layout.fillWidth: true
+          spacing: Style.spacing.controlGap
+
+          Button {
+            text: "Back"
+            bordered: true
+            focusable: true
+            foreground: Color.popups.text
+            accent: Color.accent
+            onClicked: root.closeApplicationRules()
+          }
+
+          Text {
+            Layout.fillWidth: true
+            text: "Application rules"
+            color: Color.popups.text
+            font.family: Style.font.family
+            font.pixelSize: Style.font.heading
+            font.bold: true
+          }
+        }
+
+        Text {
+          Layout.fillWidth: true
+          text: "Choose an open application below, or add its ID manually. " +
+            "Application IDs are matched without regard to letter case."
+          color: Qt.darker(Color.popups.text, 1.4)
+          font.family: Style.font.family
+          font.pixelSize: Style.font.bodySmall
+          wrapMode: Text.WordWrap
+        }
+
+        RowLayout {
+          Layout.fillWidth: true
+          spacing: Style.spacing.controlGap
+
+          Text {
+            Layout.fillWidth: true
+            text: "Open applications"
+            color: Color.popups.text
+            font.family: Style.font.family
+            font.pixelSize: Style.font.body
+            font.bold: true
+          }
+
+          Button {
+            text: applicationsProcess.running ? "Refreshing…" : "Refresh"
+            bordered: true
+            focusable: true
+            foreground: Color.popups.text
+            accent: Color.accent
+            enabled: !applicationsProcess.running && !root.applicationBusy
+            onClicked: root.refreshApplications()
+          }
+        }
+
+        Item {
+          Layout.fillWidth: true
+          Layout.preferredHeight: Math.min(Style.space(180),
+            Math.max(Style.space(48), openApplicationList.contentHeight))
+          Layout.minimumHeight: Style.space(48)
+
+          ListView {
+            id: openApplicationList
+            anchors.fill: parent
+            clip: true
+            spacing: Style.spacing.labelGap
+            model: openApplicationsModel
+            boundsBehavior: Flickable.StopAtBounds
+            QQC.ScrollBar.vertical: QQC.ScrollBar {
+              policy: QQC.ScrollBar.AsNeeded
+            }
+
+            delegate: BorderSurface {
+              required property string program
+              required property string name
+              width: openApplicationList.width - Style.spacing.lg
+              implicitHeight: openApplicationRow.implicitHeight +
+                Style.spacing.controlPaddingY * 2
+              color: Style.normalFillFor(Color.popups.text, Color.accent)
+              radius: Style.cornerRadius
+              borderSpec: Border.controlSpec(
+                "normal", Color.popups.text, Color.accent)
+
+              RowLayout {
+                id: openApplicationRow
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                anchors.leftMargin: Style.spacing.controlPaddingX
+                anchors.rightMargin: Style.spacing.controlPaddingX
+                spacing: Style.spacing.controlGap
+
+                ColumnLayout {
+                  Layout.fillWidth: true
+                  spacing: Style.spacing.labelGap
+
+                  Text {
+                    Layout.fillWidth: true
+                    text: name
+                    color: Color.popups.text
+                    font.family: Style.font.family
+                    font.pixelSize: Style.font.body
+                    font.bold: true
+                    elide: Text.ElideRight
+                  }
+
+                  Text {
+                    Layout.fillWidth: true
+                    text: program
+                    color: Qt.darker(Color.popups.text, 1.35)
+                    font.family: Style.font.family
+                    font.pixelSize: Style.font.caption
+                    elide: Text.ElideMiddle
+                  }
+                }
+
+                Button {
+                  property bool currentlyBlocked:
+                    root.applicationIsBlocked(program)
+                  text: currentlyBlocked ? "Enable" : "Disable"
+                  bordered: true
+                  focusable: true
+                  foreground: Color.popups.text
+                  accent: Color.accent
+                  enabled: !root.applicationBusy
+                  onClicked: root.setApplicationBlocked(
+                    program, !currentlyBlocked)
+                }
+              }
+            }
+          }
+
+          Text {
+            anchors.centerIn: parent
+            visible: openApplicationsModel.count === 0 &&
+              !applicationsProcess.running
+            text: "No open applications found"
+            color: Qt.darker(Color.popups.text, 1.35)
+            font.family: Style.font.family
+            font.pixelSize: Style.font.bodySmall
+          }
+        }
+
+        Text {
+          text: "Disabled applications"
+          color: Color.popups.text
+          font.family: Style.font.family
+          font.pixelSize: Style.font.body
+          font.bold: true
+        }
+
+        ListView {
+          id: blocklistView
+          Layout.fillWidth: true
+          Layout.fillHeight: true
+          clip: true
+          spacing: Style.spacing.labelGap
+          model: blocklistModel
+
+          delegate: BorderSurface {
+            required property string program
+            width: blocklistView.width
+            implicitHeight: applicationRuleRow.implicitHeight +
+              Style.spacing.controlPaddingY * 2
+            color: Style.normalFillFor(Color.popups.text, Color.accent)
+            radius: Style.cornerRadius
+            borderSpec: Border.controlSpec(
+              "normal", Color.popups.text, Color.accent)
+
+            RowLayout {
+              id: applicationRuleRow
+              anchors.left: parent.left
+              anchors.right: parent.right
+              anchors.verticalCenter: parent.verticalCenter
+              anchors.leftMargin: Style.spacing.controlPaddingX
+              anchors.rightMargin: Style.spacing.controlPaddingX
+              spacing: Style.spacing.controlGap
+
+              Text {
+                Layout.fillWidth: true
+                text: program
+                color: Color.popups.text
+                font.family: Style.font.family
+                font.pixelSize: Style.font.body
+                elide: Text.ElideMiddle
+              }
+
+              Button {
+                text: "Remove"
+                focusable: true
+                foreground: Color.popups.text
+                accent: Color.accent
+                enabled: !root.applicationBusy
+                onClicked: root.setApplicationBlocked(program, false)
+              }
+            }
+          }
+        }
+
+        RowLayout {
+          Layout.fillWidth: true
+          spacing: Style.spacing.controlGap
+
+          TextField {
+            id: newApplication
+            Layout.fillWidth: true
+            placeholderText: "Application ID, for example org.example.Editor"
+            foreground: Color.popups.text
+            accent: Color.accent
+            onAccepted: root.addApplicationRule()
+          }
+
+          Button {
+            text: "Add"
+            bordered: true
+            focusable: true
+            foreground: Color.popups.text
+            accent: Color.accent
+            enabled: !root.applicationBusy
+            onClicked: root.addApplicationRule()
+          }
+        }
+
+        Text {
+          Layout.fillWidth: true
+          visible: root.message !== ""
+          text: root.message
+          color: root.message.indexOf("unavailable") >= 0
+            ? Color.urgent : Color.accent
+          font.family: Style.font.family
+          font.pixelSize: Style.font.bodySmall
+          wrapMode: Text.WordWrap
         }
       }
 

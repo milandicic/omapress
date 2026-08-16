@@ -8,6 +8,7 @@ state_home="${OMAPRESS_STATE_HOME:-${XDG_STATE_HOME:-$HOME/.local/state}}"
 controller_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 default_mappings_file="$controller_dir/../data/default-mappings.json"
 presets_file="$controller_dir/../data/presets.json"
+default_blocklist_file="$controller_dir/../data/default-blocklist.json"
 fcitx_conf_dir="$config_home/fcitx5/conf"
 config_file="$fcitx_conf_dir/omapress.conf"
 classicui_file="$fcitx_conf_dir/classicui.conf"
@@ -28,6 +29,8 @@ Commands:
   mappings --json
   presets --json
   apply-preset <preset-id>
+  applications --json
+  set blocked-application <application-id> <true|false>
   sync-current
   restore-theme
   sync-theme --background HEX --foreground HEX --accent HEX --border HEX
@@ -231,6 +234,125 @@ apply_preset() {
   reload_addon
 }
 
+default_blocklist_json() {
+  [[ -f $default_blocklist_file ]] || \
+    fail "default application rules are unavailable"
+  jq -c . "$default_blocklist_file"
+}
+
+effective_blocklist_json() {
+  local result='[]' program
+  if [[ ! -f $config_file ]] || \
+     ! grep -qx '\[Blocklist\]' "$config_file"; then
+    default_blocklist_json
+    return
+  fi
+
+  while IFS= read -r program; do
+    [[ -n $program ]] || continue
+    result=$(jq -c --arg program "$program" '. + [$program]' <<<"$result")
+  done < <(awk '
+    /^\[Blocklist\]$/ { in_blocklist = 1; next }
+    /^\[/ { in_blocklist = 0 }
+    in_blocklist && /^[0-9]+=/ {
+      print substr($0, index($0, "=") + 1)
+    }
+  ' "$config_file")
+  printf '%s\n' "$result"
+}
+
+write_blocklist_json() {
+  local blocklist="$1" temp_file program index=0
+  mkdir -p "$(dirname "$config_file")"
+  temp_file=$(mktemp "${config_file}.tmp.XXXXXX")
+
+  if [[ -f $config_file ]]; then
+    awk '
+      /^\[Blocklist\]$/ { in_blocklist = 1; next }
+      /^\[/ { in_blocklist = 0 }
+      !in_blocklist { print }
+    ' "$config_file" >"$temp_file"
+  else
+    : >"$temp_file"
+  fi
+
+  printf '[Blocklist]\n' >>"$temp_file"
+  while IFS= read -r program; do
+    printf '%d=%s\n' "$index" "$program" >>"$temp_file"
+    ((index += 1))
+  done < <(jq -r '.[]' <<<"$blocklist")
+
+  chmod 600 "$temp_file"
+  mv "$temp_file" "$config_file"
+}
+
+active_application_json() {
+  local active
+  if [[ -n ${OMAPRESS_ACTIVE_APPLICATION_JSON:-} ]]; then
+    jq -c '{id: (.id // ""), name: (.name // .title // .id // "")}' \
+      <<<"$OMAPRESS_ACTIVE_APPLICATION_JSON"
+    return
+  fi
+
+  active=$(hyprctl -j activewindow 2>/dev/null || printf '{}\n')
+  jq -c '{
+    id: (.class // .initialClass // ""),
+    name: (.title // .class // .initialClass // "")
+  }' <<<"$active"
+}
+
+open_applications_json() {
+  local clients
+  if [[ -n ${OMAPRESS_OPEN_APPLICATIONS_JSON:-} ]]; then
+    clients=$OMAPRESS_OPEN_APPLICATIONS_JSON
+  else
+    clients=$(hyprctl -j clients 2>/dev/null || printf '[]\n')
+  fi
+
+  jq -c '
+    [
+      .[] |
+      select(.mapped != false) |
+      {
+        id: ((.class // .initialClass // "") | tostring),
+        name: ((.title // .class // .initialClass // "") | tostring)
+      } |
+      select(.id != "" and (.id | ascii_downcase) != "org.quickshell")
+    ] |
+    group_by(.id | ascii_downcase) |
+    map(sort_by(.name | ascii_downcase)[0]) |
+    sort_by([(.name | ascii_downcase), (.id | ascii_downcase)])
+  ' <<<"$clients"
+}
+
+applications_payload_json() {
+  local blocklist active open
+  blocklist=$(effective_blocklist_json)
+  active=$(active_application_json)
+  open=$(open_applications_json)
+  jq -n --argjson blocklist "$blocklist" --argjson active "$active" \
+    --argjson open "$open" \
+    '{blocklist: $blocklist, active: $active, open: $open}'
+}
+
+set_blocked_application() {
+  local program="$1" blocked_raw="$2" blocked blocklist
+  [[ -n $program && $program != *$'\n'* && $program != *$'\r'* ]] || \
+    fail "application id must be a non-empty single line"
+  blocked=$(normalize_bool "$blocked_raw")
+  blocklist=$(effective_blocklist_json)
+  blocklist=$(jq -c --arg program "$program" '
+    map(select((ascii_downcase) != ($program | ascii_downcase)))
+  ' <<<"$blocklist")
+  if [[ $blocked == True ]]; then
+    blocklist=$(jq -c --arg program "$program" '. + [$program]' \
+      <<<"$blocklist")
+  fi
+  blocklist=$(jq -c 'unique_by(ascii_downcase)' <<<"$blocklist")
+  write_blocklist_json "$blocklist"
+  reload_addon
+}
+
 write_mappings_json() {
   local mappings="$1" disabled="$2" temp_file entry decoded base candidates
   local serialized candidate enabled index=0
@@ -398,6 +520,10 @@ set_setting() {
       ;;
     mapping)
       set_mapping "$raw_value" "$extra_value" "${4:-}"
+      return
+      ;;
+    blocked-application)
+      set_blocked_application "$raw_value" "$extra_value"
       return
       ;;
     *) fail "unknown setting '$key'" ;;
@@ -667,6 +793,10 @@ case "$command_name" in
     ;;
   apply-preset)
     apply_preset "${1:-}"
+    ;;
+  applications)
+    [[ ${1:-} == --json ]] || fail "applications currently requires --json"
+    applications_payload_json
     ;;
   set)
     set_setting "${1:-}" "${2:-}" "${3:-}" "${4:-}"

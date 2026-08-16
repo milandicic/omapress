@@ -14,6 +14,13 @@ export OMAPRESS_CONFIG_HOME="$test_root/config"
 export OMAPRESS_DATA_HOME="$test_root/data"
 export OMAPRESS_STATE_HOME="$test_root/state"
 export OMAPRESS_SKIP_RELOAD=1
+export OMAPRESS_ACTIVE_APPLICATION_JSON='{"id":"test.editor","name":"Test Editor"}'
+export OMAPRESS_OPEN_APPLICATIONS_JSON='[
+  {"class":"test.editor","title":"Test Editor","mapped":true},
+  {"class":"test.editor","title":"Another Window","mapped":true},
+  {"class":"org.quickshell","title":"OmaPress settings","mapped":true},
+  {"class":"hidden.editor","title":"Hidden Editor","mapped":false}
+]'
 
 ctl="$project_root/bin/omapressctl"
 
@@ -23,6 +30,10 @@ jq -e '.mappings.e == ["è", "é", "ê", "ë", "ē", "ė", "ę", "ě", "ĕ"]' \
 jq -e '.active == "macos-default" and
        ([.presets[].value] | index("western-european") != null)' \
   < <("$ctl" presets --json) >/dev/null
+jq -e '.active.id == "test.editor" and .active.name == "Test Editor" and
+       (.open | length) == 1 and .open[0].id == "test.editor" and
+       (.blocklist | index("kitty") != null)' \
+  < <("$ctl" applications --json) >/dev/null
 
 "$ctl" set enabled false
 "$ctl" set hold-delay 420
@@ -67,6 +78,15 @@ if "$ctl" apply-preset custom >/dev/null 2>&1; then
   echo "Custom must not be treated as an applyable preset" >&2
   exit 1
 fi
+
+"$ctl" set blocked-application test.editor true
+jq -e '.blocklist | index("test.editor") != null' \
+  < <("$ctl" applications --json) >/dev/null
+grep -qx '\[Blocklist\]' "$config_file"
+
+"$ctl" set blocked-application test.editor false
+jq -e '.blocklist | index("test.editor") == null' \
+  < <("$ctl" applications --json) >/dev/null
 
 "$ctl" sync-theme \
   --background '#1a1b26' --foreground '#a9b1d6' \
