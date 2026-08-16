@@ -32,6 +32,9 @@ Commands:
   apply-preset <preset-id>
   applications --json
   set blocked-application <application-id> <true|false>
+  export-settings <path>
+  import-settings <path>
+  reset-settings
   sync-current
   restore-theme
   sync-theme --background HEX --foreground HEX --accent HEX --border HEX
@@ -263,7 +266,7 @@ effective_blocklist_json() {
 }
 
 write_blocklist_json() {
-  local blocklist="$1" temp_file program index=0
+  local blocklist="$1" temp_file
   mkdir -p "$(dirname "$config_file")"
   temp_file=$(mktemp "${config_file}.tmp.XXXXXX")
 
@@ -277,14 +280,19 @@ write_blocklist_json() {
     : >"$temp_file"
   fi
 
-  printf '[Blocklist]\n' >>"$temp_file"
-  while IFS= read -r program; do
-    printf '%d=%s\n' "$index" "$program" >>"$temp_file"
-    ((index += 1))
-  done < <(jq -r '.[]' <<<"$blocklist")
+  append_blocklist_section "$temp_file" "$blocklist"
 
   chmod 600 "$temp_file"
   mv "$temp_file" "$config_file"
+}
+
+append_blocklist_section() {
+  local output="$1" blocklist="$2" program index=0
+  printf '[Blocklist]\n' >>"$output"
+  while IFS= read -r program; do
+    printf '%d=%s\n' "$index" "$program" >>"$output"
+    ((index += 1))
+  done < <(jq -r '.[]' <<<"$blocklist")
 }
 
 active_application_json() {
@@ -355,8 +363,7 @@ set_blocked_application() {
 }
 
 write_mappings_json() {
-  local mappings="$1" disabled="$2" temp_file entry decoded base candidates
-  local serialized candidate enabled index=0
+  local mappings="$1" disabled="$2" temp_file
   mkdir -p "$(dirname "$config_file")"
   temp_file=$(mktemp "${config_file}.tmp.XXXXXX")
 
@@ -370,7 +377,16 @@ write_mappings_json() {
     : >"$temp_file"
   fi
 
-  printf '[CharacterMappings]\n' >>"$temp_file"
+  append_mappings_section "$temp_file" "$mappings" "$disabled"
+
+  chmod 600 "$temp_file"
+  mv "$temp_file" "$config_file"
+}
+
+append_mappings_section() {
+  local output="$1" mappings="$2" disabled="$3"
+  local entry decoded base candidates serialized candidate enabled index=0
+  printf '[CharacterMappings]\n' >>"$output"
   while IFS= read -r entry; do
     decoded=$(printf '%s' "$entry" | base64 --decode)
     base=$(jq -r '.key' <<<"$decoded")
@@ -384,12 +400,9 @@ write_mappings_json() {
       [[ $serialized == *= ]] || serialized+=","
       serialized+=$(encode_text "$candidate")
     done < <(jq -r '.[]' <<<"$candidates")
-    printf '%d=%s\n' "$index" "$serialized" >>"$temp_file"
+    printf '%d=%s\n' "$index" "$serialized" >>"$output"
     ((index += 1))
   done < <(jq -r 'to_entries | sort_by(.key)[] | @base64' <<<"$mappings")
-
-  chmod 600 "$temp_file"
-  mv "$temp_file" "$config_file"
 }
 
 set_mapping() {
@@ -418,6 +431,149 @@ set_mapping() {
       'if index($base) == null then . + [$base] else . end' <<<"$disabled")
   fi
   write_mappings_json "$mappings" "$disabled"
+  reload_addon
+}
+
+settings_export_json() {
+  local enabled hold_delay numbers_below popup_size allow_terminals
+  local mapping_payload mappings disabled blocklist
+  enabled=$(read_value Enabled True)
+  hold_delay=$(read_value HoldDelay 300)
+  numbers_below=$(read_value NumbersBelow True)
+  popup_size=$(read_value PopupSize Normal)
+  allow_terminals=$(read_value AllowTerminals False)
+  mapping_payload=$(effective_mappings_payload_json)
+  mappings=$(jq -c '.mappings' <<<"$mapping_payload")
+  disabled=$(jq -c '.disabled' <<<"$mapping_payload")
+  blocklist=$(effective_blocklist_json)
+
+  jq -n \
+    --argjson enabled "$(json_bool "$enabled")" \
+    --argjson holdDelay "$hold_delay" \
+    --argjson numbersBelow "$(json_bool "$numbers_below")" \
+    --arg popupSize "${popup_size,,}" \
+    --argjson allowTerminals "$(json_bool "$allow_terminals")" \
+    --argjson mappings "$mappings" \
+    --argjson disabledMappings "$disabled" \
+    --argjson blocklist "$blocklist" \
+    '{
+      schemaVersion: 1,
+      settings: {
+        enabled: $enabled,
+        holdDelay: $holdDelay,
+        numbersBelow: $numbersBelow,
+        popupSize: $popupSize,
+        allowTerminals: $allowTerminals
+      },
+      mappings: $mappings,
+      disabledMappings: $disabledMappings,
+      blocklist: $blocklist
+    }'
+}
+
+validate_settings_import() {
+  local input="$1"
+  jq -e '
+    .schemaVersion == 1 and
+    (.settings | type == "object") and
+    (.settings.enabled | type == "boolean") and
+    (.settings.holdDelay | type == "number") and
+    (.settings.holdDelay | floor == .) and
+    (.settings.holdDelay >= 120 and .settings.holdDelay <= 1200) and
+    (.settings.numbersBelow | type == "boolean") and
+    (.settings.popupSize | IN("compact", "normal", "large")) and
+    (.settings.allowTerminals | type == "boolean") and
+    (.mappings | type == "object") and
+    all(.mappings | to_entries[];
+      (.key | length == 1) and all(.key | explode[]; . >= 32) and
+      (.value | type == "array") and
+      (.value | length <= 10) and
+      all(.value[];
+        type == "string" and length > 0 and
+        all(explode[]; . >= 32)) and
+      ((.value | unique | length) == (.value | length))) and
+    (.disabledMappings | type == "array") and
+    all(.disabledMappings[]; type == "string" and length == 1) and
+    ((.disabledMappings | unique | length) ==
+      (.disabledMappings | length)) and
+    (. as $document |
+      all(.disabledMappings[]; . as $key | $document.mappings | has($key))) and
+    (.blocklist | type == "array") and
+    all(.blocklist[];
+      type == "string" and length > 0 and
+      all(explode[]; . >= 32)) and
+    ((.blocklist | map(ascii_downcase) | unique | length) ==
+      (.blocklist | length))
+  ' "$input" >/dev/null || fail "settings file is invalid or unsupported"
+}
+
+write_full_configuration() {
+  local enabled="$1" hold_delay="$2" numbers_below="$3" popup_size="$4"
+  local allow_terminals="$5" mappings="$6" disabled="$7" blocklist="$8"
+  local temp_file
+  mkdir -p "$(dirname "$config_file")"
+  temp_file=$(mktemp "${config_file}.tmp.XXXXXX")
+
+  {
+    printf 'Enabled=%s\n' "$enabled"
+    printf 'HoldDelay=%s\n' "$hold_delay"
+    printf 'NumbersBelow=%s\n' "$numbers_below"
+    printf 'PopupSize=%s\n' "$popup_size"
+    printf 'AllowTerminals=%s\n' "$allow_terminals"
+  } >"$temp_file"
+  append_mappings_section "$temp_file" "$mappings" "$disabled"
+  append_blocklist_section "$temp_file" "$blocklist"
+
+  chmod 600 "$temp_file"
+  mv "$temp_file" "$config_file"
+}
+
+export_settings() {
+  local destination="$1" temp_file
+  [[ -n $destination && $destination != *$'\n'* &&
+     $destination != *$'\r'* ]] || fail "export path is invalid"
+  [[ ! -e $destination ]] || fail "export file already exists: $destination"
+  mkdir -p "$(dirname "$destination")"
+  temp_file=$(mktemp "${destination}.tmp.XXXXXX")
+  settings_export_json >"$temp_file"
+  chmod 600 "$temp_file"
+  mv "$temp_file" "$destination"
+  printf '%s\n' "$destination"
+}
+
+import_settings() {
+  local source="$1" size enabled hold_delay numbers_below popup_size
+  local allow_terminals mappings disabled blocklist
+  [[ -f $source ]] || fail "settings file does not exist: $source"
+  size=$(stat -c '%s' "$source" 2>/dev/null || printf '0\n')
+  ((size > 0 && size <= 1048576)) ||
+    fail "settings file must be between 1 byte and 1 MiB"
+  validate_settings_import "$source"
+
+  enabled=$(jq -r '.settings.enabled | if . then "True" else "False" end' \
+    "$source")
+  hold_delay=$(jq -r '.settings.holdDelay' "$source")
+  numbers_below=$(jq -r \
+    '.settings.numbersBelow | if . then "True" else "False" end' "$source")
+  case $(jq -r '.settings.popupSize' "$source") in
+    compact) popup_size=Compact ;;
+    normal) popup_size=Normal ;;
+    large) popup_size=Large ;;
+  esac
+  allow_terminals=$(jq -r \
+    '.settings.allowTerminals | if . then "True" else "False" end' "$source")
+  mappings=$(jq -c '.mappings' "$source")
+  disabled=$(jq -c '.disabledMappings' "$source")
+  blocklist=$(jq -c '.blocklist' "$source")
+
+  write_full_configuration "$enabled" "$hold_delay" "$numbers_below" \
+    "$popup_size" "$allow_terminals" "$mappings" "$disabled" "$blocklist"
+  reload_addon
+}
+
+reset_settings() {
+  write_full_configuration True 300 True Normal False \
+    "$(default_mappings_json)" '[]' "$(default_blocklist_json)"
   reload_addon
 }
 
@@ -826,6 +982,15 @@ case "$command_name" in
   applications)
     [[ ${1:-} == --json ]] || fail "applications currently requires --json"
     applications_payload_json
+    ;;
+  export-settings)
+    export_settings "${1:-}"
+    ;;
+  import-settings)
+    import_settings "${1:-}"
+    ;;
+  reset-settings)
+    reset_settings
     ;;
   set)
     set_setting "${1:-}" "${2:-}" "${3:-}" "${4:-}"
