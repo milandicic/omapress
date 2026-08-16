@@ -92,7 +92,18 @@ Item {
 
   function selectMapping(key) {
     selectedMappingKey = String(key)
+    // Dropdown assigns its own value when the user makes a selection, which
+    // replaces an inline value binding. Keep later programmatic refreshes in
+    // sync explicitly as well.
+    if (mappingSelector.value !== selectedMappingKey)
+      mappingSelector.value = selectedMappingKey
     loadSelectedMapping()
+  }
+
+  function selectPreset(preset) {
+    selectedPreset = String(preset)
+    if (presetSelector.value !== selectedPreset)
+      presetSelector.value = selectedPreset
   }
 
   function compareMappingKeys(left, right) {
@@ -278,8 +289,9 @@ Item {
             function(key) { return { value: key, label: key } })
           if (root.mappingOptions.length > 0 &&
               !(root.selectedMappingKey in root.mappings))
-            root.selectedMappingKey = root.mappingOptions[0].value
-          root.loadSelectedMapping()
+            root.selectMapping(root.mappingOptions[0].value)
+          else
+            root.selectMapping(root.selectedMappingKey)
         } catch (error) {
           root.message = "Could not read character mappings"
         }
@@ -318,7 +330,7 @@ Item {
         try {
           var data = JSON.parse(String(text || "{}"))
           root.presetOptions = data.presets || []
-          root.selectedPreset = String(data.active || "custom")
+          root.selectPreset(data.active || "custom")
         } catch (error) {
           root.message = "Could not read language presets"
         }
@@ -672,6 +684,8 @@ Item {
           spacing: Style.spacing.controlGap
 
           Dropdown {
+            id: presetSelector
+
             Layout.preferredWidth: Style.space(240)
             label: "Language preset"
             value: root.selectedPreset
@@ -679,7 +693,7 @@ Item {
             foreground: Color.popups.text
             background: Color.popups.background
             accent: Color.accent
-            onChanged: function(value) { root.selectedPreset = value }
+            onChanged: function(value) { root.selectPreset(value) }
           }
 
           Button {
@@ -709,6 +723,8 @@ Item {
           spacing: Style.spacing.controlGap
 
           Dropdown {
+            id: mappingSelector
+
             Layout.preferredWidth: Style.space(150)
             label: "Held key"
             value: root.selectedMappingKey
