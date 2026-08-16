@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Controls as QQC
 import QtQuick.Layouts
 import Quickshell
 import Quickshell.Io
@@ -41,7 +42,6 @@ Item {
   property var presetOptions: []
   property string selectedPreset: "macos-default"
   property bool applicationBusy: false
-  property var activeApplication: ({ id: "", name: "" })
 
   function open(payloadJson) {
     closingFromHost = false
@@ -314,7 +314,15 @@ Item {
       onStreamFinished: {
         try {
           var data = JSON.parse(String(text || "{}"))
-          root.activeApplication = data.active || ({ id: "", name: "" })
+          openApplicationsModel.clear()
+          var openValues = data.open || []
+          for (var openIndex = 0; openIndex < openValues.length; openIndex++) {
+            var openApplication = openValues[openIndex] || ({})
+            openApplicationsModel.append({
+              program: String(openApplication.id || ""),
+              name: String(openApplication.name || openApplication.id || "")
+            })
+          }
           blocklistModel.clear()
           var values = data.blocklist || []
           for (var i = 0; i < values.length; i++)
@@ -450,6 +458,7 @@ Item {
   }
 
   ListModel { id: candidateModel }
+  ListModel { id: openApplicationsModel }
   ListModel { id: blocklistModel }
 
   Process {
@@ -774,7 +783,7 @@ Item {
 
         Text {
           Layout.fillWidth: true
-          text: "OmaPress stays disabled in the applications listed here. " +
+          text: "Choose an open application below, or add its ID manually. " +
             "Application IDs are matched without regard to letter case."
           color: Qt.darker(Color.popups.text, 1.4)
           font.family: Style.font.family
@@ -782,58 +791,115 @@ Item {
           wrapMode: Text.WordWrap
         }
 
-        BorderSurface {
+        RowLayout {
           Layout.fillWidth: true
-          implicitHeight: activeApplicationColumn.implicitHeight +
-            Style.spacing.rowPaddingX * 2
-          color: Style.normalFillFor(Color.popups.text, Color.accent)
-          radius: Style.cornerRadius
-          borderSpec: Border.controlSpec(
-            "normal", Color.popups.text, Color.accent)
+          spacing: Style.spacing.controlGap
 
-          RowLayout {
-            anchors.left: parent.left
-            anchors.right: parent.right
-            anchors.verticalCenter: parent.verticalCenter
-            anchors.leftMargin: Style.spacing.rowPaddingX
-            anchors.rightMargin: Style.spacing.rowPaddingX
-            spacing: Style.spacing.controlGap
+          Text {
+            Layout.fillWidth: true
+            text: "Open applications"
+            color: Color.popups.text
+            font.family: Style.font.family
+            font.pixelSize: Style.font.body
+            font.bold: true
+          }
 
-            ColumnLayout {
-              id: activeApplicationColumn
-              Layout.fillWidth: true
-              spacing: Style.spacing.labelGap
+          Button {
+            text: applicationsProcess.running ? "Refreshing…" : "Refresh"
+            bordered: true
+            focusable: true
+            foreground: Color.popups.text
+            accent: Color.accent
+            enabled: !applicationsProcess.running && !root.applicationBusy
+            onClicked: root.refreshApplications()
+          }
+        }
 
-              Text {
-                text: root.activeApplication.name || "No active application"
-                color: Color.popups.text
-                font.family: Style.font.family
-                font.pixelSize: Style.font.body
-                font.bold: true
-              }
+        Item {
+          Layout.fillWidth: true
+          Layout.preferredHeight: Math.min(Style.space(180),
+            Math.max(Style.space(48), openApplicationList.contentHeight))
+          Layout.minimumHeight: Style.space(48)
 
-              Text {
-                text: root.activeApplication.id ||
-                  "Focus an application, reopen settings, and try again."
-                color: Qt.darker(Color.popups.text, 1.35)
-                font.family: Style.font.family
-                font.pixelSize: Style.font.caption
-              }
+          ListView {
+            id: openApplicationList
+            anchors.fill: parent
+            clip: true
+            spacing: Style.spacing.labelGap
+            model: openApplicationsModel
+            boundsBehavior: Flickable.StopAtBounds
+            QQC.ScrollBar.vertical: QQC.ScrollBar {
+              policy: QQC.ScrollBar.AsNeeded
             }
 
-            Button {
-              property bool currentlyBlocked: root.applicationIsBlocked(
-                root.activeApplication.id)
-              text: currentlyBlocked ? "Enable here" : "Disable here"
-              bordered: true
-              focusable: true
-              foreground: Color.popups.text
-              accent: Color.accent
-              enabled: !root.applicationBusy &&
-                String(root.activeApplication.id || "") !== ""
-              onClicked: root.setApplicationBlocked(
-                root.activeApplication.id, !currentlyBlocked)
+            delegate: BorderSurface {
+              required property string program
+              required property string name
+              width: openApplicationList.width - Style.spacing.lg
+              implicitHeight: openApplicationRow.implicitHeight +
+                Style.spacing.controlPaddingY * 2
+              color: Style.normalFillFor(Color.popups.text, Color.accent)
+              radius: Style.cornerRadius
+              borderSpec: Border.controlSpec(
+                "normal", Color.popups.text, Color.accent)
+
+              RowLayout {
+                id: openApplicationRow
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                anchors.leftMargin: Style.spacing.controlPaddingX
+                anchors.rightMargin: Style.spacing.controlPaddingX
+                spacing: Style.spacing.controlGap
+
+                ColumnLayout {
+                  Layout.fillWidth: true
+                  spacing: Style.spacing.labelGap
+
+                  Text {
+                    Layout.fillWidth: true
+                    text: name
+                    color: Color.popups.text
+                    font.family: Style.font.family
+                    font.pixelSize: Style.font.body
+                    font.bold: true
+                    elide: Text.ElideRight
+                  }
+
+                  Text {
+                    Layout.fillWidth: true
+                    text: program
+                    color: Qt.darker(Color.popups.text, 1.35)
+                    font.family: Style.font.family
+                    font.pixelSize: Style.font.caption
+                    elide: Text.ElideMiddle
+                  }
+                }
+
+                Button {
+                  property bool currentlyBlocked:
+                    root.applicationIsBlocked(program)
+                  text: currentlyBlocked ? "Enable" : "Disable"
+                  bordered: true
+                  focusable: true
+                  foreground: Color.popups.text
+                  accent: Color.accent
+                  enabled: !root.applicationBusy
+                  onClicked: root.setApplicationBlocked(
+                    program, !currentlyBlocked)
+                }
+              }
             }
+          }
+
+          Text {
+            anchors.centerIn: parent
+            visible: openApplicationsModel.count === 0 &&
+              !applicationsProcess.running
+            text: "No open applications found"
+            color: Qt.darker(Color.popups.text, 1.35)
+            font.family: Style.font.family
+            font.pixelSize: Style.font.bodySmall
           }
         }
 

@@ -15,6 +15,12 @@ export OMAPRESS_DATA_HOME="$test_root/data"
 export OMAPRESS_STATE_HOME="$test_root/state"
 export OMAPRESS_SKIP_RELOAD=1
 export OMAPRESS_ACTIVE_APPLICATION_JSON='{"id":"test.editor","name":"Test Editor"}'
+export OMAPRESS_OPEN_APPLICATIONS_JSON='[
+  {"class":"test.editor","title":"Test Editor","mapped":true},
+  {"class":"test.editor","title":"Another Window","mapped":true},
+  {"class":"org.quickshell","title":"OmaPress settings","mapped":true},
+  {"class":"hidden.editor","title":"Hidden Editor","mapped":false}
+]'
 
 ctl="$project_root/bin/omapressctl"
 
@@ -25,6 +31,7 @@ jq -e '.active == "macos-default" and
        ([.presets[].value] | index("western-european") != null)' \
   < <("$ctl" presets --json) >/dev/null
 jq -e '.active.id == "test.editor" and .active.name == "Test Editor" and
+       (.open | length) == 1 and .open[0].id == "test.editor" and
        (.blocklist | index("kitty") != null)' \
   < <("$ctl" applications --json) >/dev/null
 

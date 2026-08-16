@@ -301,12 +301,38 @@ active_application_json() {
   }' <<<"$active"
 }
 
+open_applications_json() {
+  local clients
+  if [[ -n ${OMAPRESS_OPEN_APPLICATIONS_JSON:-} ]]; then
+    clients=$OMAPRESS_OPEN_APPLICATIONS_JSON
+  else
+    clients=$(hyprctl -j clients 2>/dev/null || printf '[]\n')
+  fi
+
+  jq -c '
+    [
+      .[] |
+      select(.mapped != false) |
+      {
+        id: ((.class // .initialClass // "") | tostring),
+        name: ((.title // .class // .initialClass // "") | tostring)
+      } |
+      select(.id != "" and (.id | ascii_downcase) != "org.quickshell")
+    ] |
+    group_by(.id | ascii_downcase) |
+    map(sort_by(.name | ascii_downcase)[0]) |
+    sort_by([(.name | ascii_downcase), (.id | ascii_downcase)])
+  ' <<<"$clients"
+}
+
 applications_payload_json() {
-  local blocklist active
+  local blocklist active open
   blocklist=$(effective_blocklist_json)
   active=$(active_application_json)
+  open=$(open_applications_json)
   jq -n --argjson blocklist "$blocklist" --argjson active "$active" \
-    '{blocklist: $blocklist, active: $active}'
+    --argjson open "$open" \
+    '{blocklist: $blocklist, active: $active, open: $open}'
 }
 
 set_blocked_application() {
