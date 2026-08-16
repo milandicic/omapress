@@ -21,6 +21,7 @@ Item {
   property bool enabled: true
   property int holdDelay: 300
   property bool numbersBelow: true
+  property string popupSize: "normal"
   property bool allowTerminals: false
   property bool addonInstalled: false
   property bool themeReady: false
@@ -42,6 +43,7 @@ Item {
   property var presetOptions: []
   property string selectedPreset: "macos-default"
   property bool applicationBusy: false
+  property string pendingSettingKey: ""
 
   function open(payloadJson) {
     closingFromHost = false
@@ -268,6 +270,7 @@ Item {
     if (settingProcess.running) return
     busy = true
     message = ""
+    pendingSettingKey = String(key)
     settingProcess.command = [ctlPath, "set", String(key), String(value)]
     settingProcess.running = true
   }
@@ -291,6 +294,7 @@ Item {
           root.enabled = data.enabled === true
           root.holdDelay = Number(data.holdDelay || 300)
           root.numbersBelow = data.numbersBelow !== false
+          root.popupSize = String(data.popupSize || "normal")
           root.allowTerminals = data.allowTerminals === true
           root.addonInstalled = data.addonInstalled === true
           root.themeReady = data.themeReady === true
@@ -364,9 +368,13 @@ Item {
     }
 
     onExited: function(exitCode) {
+      var savedKey = root.pendingSettingKey
+      root.pendingSettingKey = ""
       root.busy = false
       if (exitCode === 0) root.message = "Setting saved"
       root.refresh()
+      if (exitCode === 0 && savedKey === "popup-size")
+        Qt.callLater(root.syncAppearance)
     }
   }
 
@@ -483,8 +491,8 @@ Item {
     title: "OmaPress settings"
     color: Color.popups.background
     implicitWidth: Style.space(560)
-    implicitHeight: Style.space(560)
-    minimumSize: Qt.size(460, 400)
+    implicitHeight: Style.space(640)
+    minimumSize: Qt.size(460, 480)
 
     onVisibleChanged: {
       if (!visible && !root.closingFromHost && root.shell &&
@@ -567,6 +575,46 @@ Item {
             onToggled: {
               root.enabled = !root.enabled
               root.applySetting("enabled", root.enabled)
+            }
+          }
+        }
+
+        RowLayout {
+          Layout.fillWidth: true
+          spacing: Style.spacing.controlGap
+
+          ColumnLayout {
+            Layout.fillWidth: true
+            spacing: Style.spacing.labelGap
+            Text {
+              text: "Popup size"
+              color: Color.popups.text
+              font.family: Style.font.family
+              font.pixelSize: Style.font.body
+            }
+            Text {
+              text: "Adjust character size and spacing for readability."
+              color: Qt.darker(Color.popups.text, 1.4)
+              font.family: Style.font.family
+              font.pixelSize: Style.font.caption
+            }
+          }
+
+          Dropdown {
+            Layout.preferredWidth: Style.space(150)
+            showLabel: false
+            value: root.popupSize
+            options: [
+              { value: "compact", label: "Compact" },
+              { value: "normal", label: "Normal" },
+              { value: "large", label: "Large" }
+            ]
+            foreground: Color.popups.text
+            background: Color.popups.background
+            accent: Color.accent
+            onChanged: function(value) {
+              root.popupSize = value
+              root.applySetting("popup-size", value)
             }
           }
         }
