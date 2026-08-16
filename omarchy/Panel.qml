@@ -698,6 +698,7 @@ Item {
 
           Button {
             text: root.presetBusy ? "Applying…" : "Apply preset"
+            Layout.alignment: Qt.AlignBottom
             bordered: true
             focusable: true
             foreground: Color.popups.text
