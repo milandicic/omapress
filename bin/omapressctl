@@ -5,6 +5,8 @@ set -euo pipefail
 config_home="${OMAPRESS_CONFIG_HOME:-${XDG_CONFIG_HOME:-$HOME/.config}}"
 data_home="${OMAPRESS_DATA_HOME:-${XDG_DATA_HOME:-$HOME/.local/share}}"
 state_home="${OMAPRESS_STATE_HOME:-${XDG_STATE_HOME:-$HOME/.local/state}}"
+controller_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+default_mappings_file="$controller_dir/../data/default-mappings.json"
 fcitx_conf_dir="$config_home/fcitx5/conf"
 config_file="$fcitx_conf_dir/omapress.conf"
 classicui_file="$fcitx_conf_dir/classicui.conf"
@@ -21,6 +23,8 @@ Commands:
   set hold-delay <120-1200>
   set numbers-below <true|false>
   set allow-terminals <true|false>
+  set mapping <held-character> '<JSON character array>' <true|false>
+  mappings --json
   sync-current
   restore-theme
   sync-theme --background HEX --foreground HEX --accent HEX --border HEX
@@ -57,14 +61,19 @@ write_value() {
 
   if [[ -f $file ]]; then
     awk -v key="$key" -v value="$value" '
-      BEGIN { replaced = 0 }
-      index($0, key "=") == 1 {
+      BEGIN { replaced = 0; in_root = 1; inserted = 0 }
+      /^\[/ && in_root {
+        if (!replaced) print key "=" value
+        inserted = 1
+        in_root = 0
+      }
+      in_root && index($0, key "=") == 1 {
         if (!replaced) print key "=" value
         replaced = 1
         next
       }
       { print }
-      END { if (!replaced) print key "=" value }
+      END { if (!replaced && !inserted) print key "=" value }
     ' "$file" >"$temp_file"
   else
     printf '%s=%s\n' "$key" "$value" >"$temp_file"
@@ -72,6 +81,151 @@ write_value() {
 
   chmod 600 "$temp_file"
   mv "$temp_file" "$file"
+}
+
+default_mappings_json() {
+  [[ -f $default_mappings_file ]] || \
+    fail "default character mappings are unavailable"
+  jq -c . "$default_mappings_file"
+}
+
+encode_text() {
+  printf '%s' "$1" | od -An -v -tx1 | tr -d ' \n'
+}
+
+decode_hex() {
+  local encoded="$1" escaped
+  [[ $encoded =~ ^([0-9a-fA-F]{2})*$ ]] || return 1
+  escaped=$(printf '%s\n' "$encoded" | sed 's/../\\x&/g')
+  printf '%b' "$escaped"
+}
+
+configured_mappings_payload_json() {
+  local result='{}' disabled='[]' serialized base_hex candidate_hexes base
+  local candidates candidate_hex candidate enabled
+
+  while IFS= read -r serialized; do
+    [[ $serialized == *=* ]] || continue
+    enabled=true
+    if [[ $serialized == !* ]]; then
+      enabled=false
+      serialized=${serialized#!}
+    fi
+    base_hex=${serialized%%=*}
+    candidate_hexes=${serialized#*=}
+    base=$(decode_hex "$base_hex") || continue
+    [[ -n $base ]] || continue
+    candidates='[]'
+
+    if [[ -n $candidate_hexes ]]; then
+      while IFS= read -r candidate_hex; do
+        candidate=$(decode_hex "$candidate_hex") || continue
+        [[ -n $candidate ]] || continue
+        candidates=$(jq -c --arg value "$candidate" '. + [$value]' \
+          <<<"$candidates")
+      done < <(printf '%s\n' "$candidate_hexes" | tr ',' '\n')
+    fi
+
+    result=$(jq -c --arg base "$base" --argjson values "$candidates" \
+      '. + {($base): $values}' <<<"$result")
+    if [[ $enabled == false ]]; then
+      disabled=$(jq -c --arg base "$base" '. + [$base]' <<<"$disabled")
+    fi
+  done < <(awk '
+    /^\[CharacterMappings\]$/ { in_mappings = 1; next }
+    /^\[/ { in_mappings = 0 }
+    in_mappings && /^[0-9]+=/ {
+      print substr($0, index($0, "=") + 1)
+    }
+  ' "$config_file")
+
+  jq -n --argjson mappings "$result" --argjson disabled "$disabled" \
+    '{mappings: $mappings, disabled: $disabled}'
+}
+
+effective_mappings_payload_json() {
+  if [[ -f $config_file ]] && \
+     grep -qx '\[CharacterMappings\]' "$config_file"; then
+    configured_mappings_payload_json
+  else
+    jq -n --argjson mappings "$(default_mappings_json)" \
+      '{mappings: $mappings, disabled: []}'
+  fi
+}
+
+mappings_payload_json() {
+  local payload defaults
+  payload=$(effective_mappings_payload_json)
+  defaults=$(default_mappings_json)
+  jq -n --argjson payload "$payload" --argjson defaults "$defaults" \
+    '$payload + {defaults: $defaults}'
+}
+
+write_mappings_json() {
+  local mappings="$1" disabled="$2" temp_file entry decoded base candidates
+  local serialized candidate enabled index=0
+  mkdir -p "$(dirname "$config_file")"
+  temp_file=$(mktemp "${config_file}.tmp.XXXXXX")
+
+  if [[ -f $config_file ]]; then
+    awk '
+      /^\[CharacterMappings\]$/ { in_mappings = 1; next }
+      /^\[/ { in_mappings = 0 }
+      !in_mappings { print }
+    ' "$config_file" >"$temp_file"
+  else
+    : >"$temp_file"
+  fi
+
+  printf '[CharacterMappings]\n' >>"$temp_file"
+  while IFS= read -r entry; do
+    decoded=$(printf '%s' "$entry" | base64 --decode)
+    base=$(jq -r '.key' <<<"$decoded")
+    candidates=$(jq -c '.value' <<<"$decoded")
+    enabled=$(jq -e --arg base "$base" 'index($base) == null' \
+      <<<"$disabled" >/dev/null && printf 'true\n' || printf 'false\n')
+    serialized=""
+    [[ $enabled == true ]] || serialized="!"
+    serialized+="$(encode_text "$base")="
+    while IFS= read -r candidate; do
+      [[ $serialized == *= ]] || serialized+=","
+      serialized+=$(encode_text "$candidate")
+    done < <(jq -r '.[]' <<<"$candidates")
+    printf '%d=%s\n' "$index" "$serialized" >>"$temp_file"
+    ((index += 1))
+  done < <(jq -r 'to_entries | sort_by(.key)[] | @base64' <<<"$mappings")
+
+  chmod 600 "$temp_file"
+  mv "$temp_file" "$config_file"
+}
+
+set_mapping() {
+  local base="$1" candidates_json="$2" enabled_raw="$3"
+  local enabled payload mappings disabled
+  jq -en --arg base "$base" '$base | length == 1' >/dev/null || \
+    fail "held character must contain exactly one character"
+  jq -e '
+    type == "array" and length <= 10 and
+    all(.[]; type == "string" and length > 0) and
+    (unique | length) == length
+  ' <<<"$candidates_json" >/dev/null || \
+    fail "mapping must be a JSON array of up to 10 unique characters"
+  enabled=$(normalize_bool "$enabled_raw")
+
+  payload=$(effective_mappings_payload_json)
+  mappings=$(jq -c '.mappings' <<<"$payload")
+  disabled=$(jq -c '.disabled' <<<"$payload")
+  mappings=$(jq -c --arg base "$base" --argjson candidates "$candidates_json" \
+    '. + {($base): $candidates}' <<<"$mappings")
+  if [[ $enabled == True ]]; then
+    disabled=$(jq -c --arg base "$base" 'map(select(. != $base))' \
+      <<<"$disabled")
+  else
+    disabled=$(jq -c --arg base "$base" \
+      'if index($base) == null then . + [$base] else . end' <<<"$disabled")
+  fi
+  write_mappings_json "$mappings" "$disabled"
+  reload_addon
 }
 
 normalize_bool() {
@@ -152,7 +306,7 @@ restore_theme() {
 }
 
 set_setting() {
-  local key="${1:-}" raw_value="${2:-}" value
+  local key="${1:-}" raw_value="${2:-}" extra_value="${3:-}" value
   case "$key" in
     enabled)
       value=$(normalize_bool "$raw_value")
@@ -171,6 +325,10 @@ set_setting() {
     numbers-below)
       value=$(normalize_bool "$raw_value")
       write_value "$config_file" NumbersBelow "$value"
+      ;;
+    mapping)
+      set_mapping "$raw_value" "$extra_value" "${4:-}"
+      return
       ;;
     *) fail "unknown setting '$key'" ;;
   esac
@@ -429,8 +587,12 @@ case "$command_name" in
     [[ ${1:-} == --json ]] || fail "status currently requires --json"
     status_json
     ;;
+  mappings)
+    [[ ${1:-} == --json ]] || fail "mappings currently requires --json"
+    mappings_payload_json
+    ;;
   set)
-    set_setting "${1:-}" "${2:-}"
+    set_setting "${1:-}" "${2:-}" "${3:-}" "${4:-}"
     ;;
   sync-current)
     sync_current

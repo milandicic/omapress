@@ -27,6 +27,8 @@ This repository is an early functional prototype. It includes:
 - password, sensitive-field, terminal, application-blocklist, and non-keyboard
   input-method safeguards;
 - an Omarchy-native settings panel and background service;
+- a character mapping editor with per-key enable, add, remove, and reorder
+  controls;
 - a generated Fcitx Classic UI theme with rounded PNG assets;
 - development install/uninstall scripts and Arch packaging metadata.
 

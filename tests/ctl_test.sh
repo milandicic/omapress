@@ -18,6 +18,8 @@ export OMAPRESS_SKIP_RELOAD=1
 ctl="$project_root/bin/omapressctl"
 
 jq -e '.numbersBelow == true' < <("$ctl" status --json) >/dev/null
+jq -e '.mappings.e == ["è", "é", "ê", "ë", "ē", "ė", "ę", "ě", "ĕ"]' \
+  < <("$ctl" mappings --json) >/dev/null
 
 "$ctl" set enabled false
 "$ctl" set hold-delay 420
@@ -29,6 +31,26 @@ grep -qx 'Enabled=False' "$config_file"
 grep -qx 'HoldDelay=420' "$config_file"
 grep -qx 'NumbersBelow=False' "$config_file"
 grep -qx 'AllowTerminals=True' "$config_file"
+
+"$ctl" set mapping e '["ę", "é", "€"]' true
+jq -e '.mappings.e == ["ę", "é", "€"] and (.disabled | index("e") | not)' \
+  < <("$ctl" mappings --json) >/dev/null
+grep -qx '\[CharacterMappings\]' "$config_file"
+
+# Root settings must remain outside the vector-valued mapping section.
+"$ctl" set hold-delay 430
+grep -qx 'HoldDelay=430' "$config_file"
+[[ $(awk '/^\[CharacterMappings\]$/ { exit } /^HoldDelay=/ { found = 1 }
+          END { print found + 0 }' "$config_file") == 1 ]]
+
+if "$ctl" set mapping e '["é", "é"]' true >/dev/null 2>&1; then
+  echo "duplicate mapping candidates must be rejected" >&2
+  exit 1
+fi
+
+"$ctl" set mapping e '["ę", "é", "€"]' false
+jq -e '.mappings.e == ["ę", "é", "€"] and (.disabled | index("e") != null)' \
+  < <("$ctl" mappings --json) >/dev/null
 
 "$ctl" sync-theme \
   --background '#1a1b26' --foreground '#a9b1d6' \
@@ -44,7 +66,7 @@ grep -qx 'Font=JetBrainsMono Nerd Font 12' \
   "$OMAPRESS_CONFIG_HOME/fcitx5/conf/classicui.conf"
 
 status=$("$ctl" status --json)
-jq -e '.enabled == false and .holdDelay == 420 and
+jq -e '.enabled == false and .holdDelay == 430 and
        .numbersBelow == false and .allowTerminals == true and
        .themeReady == true' <<<"$status" >/dev/null
 
