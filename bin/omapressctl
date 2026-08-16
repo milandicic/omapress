@@ -7,6 +7,7 @@ data_home="${OMAPRESS_DATA_HOME:-${XDG_DATA_HOME:-$HOME/.local/share}}"
 state_home="${OMAPRESS_STATE_HOME:-${XDG_STATE_HOME:-$HOME/.local/state}}"
 controller_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 default_mappings_file="$controller_dir/../data/default-mappings.json"
+presets_file="$controller_dir/../data/presets.json"
 fcitx_conf_dir="$config_home/fcitx5/conf"
 config_file="$fcitx_conf_dir/omapress.conf"
 classicui_file="$fcitx_conf_dir/classicui.conf"
@@ -25,6 +26,8 @@ Commands:
   set allow-terminals <true|false>
   set mapping <held-character> '<JSON character array>' <true|false>
   mappings --json
+  presets --json
+  apply-preset <preset-id>
   sync-current
   restore-theme
   sync-theme --background HEX --foreground HEX --accent HEX --border HEX
@@ -159,6 +162,73 @@ mappings_payload_json() {
   defaults=$(default_mappings_json)
   jq -n --argjson payload "$payload" --argjson defaults "$defaults" \
     '$payload + {defaults: $defaults}'
+}
+
+preset_mappings_json() {
+  local preset_id="$1" preset
+  [[ -f $presets_file ]] || fail "language presets are unavailable"
+  preset=$(jq -ce --arg id "$preset_id" \
+    '.presets[] | select(.id == $id)' "$presets_file") || \
+    fail "unknown language preset '$preset_id'"
+  if [[ $(jq -r '.source // ""' <<<"$preset") == default ]]; then
+    default_mappings_json
+  else
+    jq -c '.mappings' <<<"$preset"
+  fi
+}
+
+active_preset() {
+  local payload mappings disabled preset_entry preset_id preset_mappings
+  payload=$(effective_mappings_payload_json)
+  mappings=$(jq -c '.mappings' <<<"$payload")
+  disabled=$(jq -c '.disabled' <<<"$payload")
+  if [[ $(jq 'length' <<<"$disabled") -ne 0 ]]; then
+    printf 'custom\n'
+    return
+  fi
+
+  while IFS= read -r preset_entry; do
+    preset_entry=$(printf '%s' "$preset_entry" | base64 --decode)
+    preset_id=$(jq -r '.id' <<<"$preset_entry")
+    preset_mappings=$(preset_mappings_json "$preset_id")
+    if jq -en --argjson current "$mappings" --argjson preset "$preset_mappings" \
+      '$current == $preset' >/dev/null; then
+      printf '%s\n' "$preset_id"
+      return
+    fi
+  done < <(jq -r '.presets[] | @base64' "$presets_file")
+
+  printf 'custom\n'
+}
+
+presets_payload_json() {
+  local active
+  [[ -f $presets_file ]] || fail "language presets are unavailable"
+  active=$(active_preset)
+  jq -n --arg active "$active" --slurpfile data "$presets_file" '
+    {
+      active: $active,
+      presets: (
+        [$data[0].presets[] | {
+          value: .id,
+          label: .name,
+          description: .description
+        }] + [{
+          value: "custom",
+          label: "Custom",
+          description: "Mappings that differ from a built-in preset."
+        }]
+      )
+    }
+  '
+}
+
+apply_preset() {
+  local preset_id="$1" mappings
+  [[ $preset_id != custom ]] || fail "Custom is not an applyable preset"
+  mappings=$(preset_mappings_json "$preset_id")
+  write_mappings_json "$mappings" '[]'
+  reload_addon
 }
 
 write_mappings_json() {
@@ -590,6 +660,13 @@ case "$command_name" in
   mappings)
     [[ ${1:-} == --json ]] || fail "mappings currently requires --json"
     mappings_payload_json
+    ;;
+  presets)
+    [[ ${1:-} == --json ]] || fail "presets currently requires --json"
+    presets_payload_json
+    ;;
+  apply-preset)
+    apply_preset "${1:-}"
     ;;
   set)
     set_setting "${1:-}" "${2:-}" "${3:-}" "${4:-}"
