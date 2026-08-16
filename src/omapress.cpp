@@ -92,6 +92,17 @@ public:
                 handleKey(static_cast<fcitx::KeyEvent &>(event));
             }));
 
+        for (const auto type : {fcitx::EventType::InputContextFocusIn,
+                                fcitx::EventType::InputContextReset}) {
+            watchers_.emplace_back(instance_->watchEvent(
+                type, fcitx::EventWatcherPhase::Default,
+                [this](fcitx::Event &event) {
+                    auto &contextEvent =
+                        static_cast<fcitx::InputContextEvent &>(event);
+                    markCursorRefreshPending(contextEvent.inputContext());
+                }));
+        }
+
         for (const auto type : {fcitx::EventType::InputContextFocusOut,
                                 fcitx::EventType::InputContextReset,
                                 fcitx::EventType::InputContextSwitchInputMethod,
@@ -102,6 +113,10 @@ public:
                     auto &contextEvent =
                         static_cast<fcitx::InputContextEvent &>(event);
                     resetContext(contextEvent.inputContext());
+                    if (event.type() == fcitx::EventType::InputContextFocusOut) {
+                        cursorRefreshPending_.erase(
+                            contextEvent.inputContext());
+                    }
                 }));
         }
 
@@ -112,6 +127,7 @@ public:
                 auto &contextEvent =
                     static_cast<fcitx::InputContextEvent &>(event);
                 states_.erase(contextEvent.inputContext());
+                cursorRefreshPending_.erase(contextEvent.inputContext());
             }));
     }
 
@@ -197,6 +213,25 @@ private:
         return fcitx::Key::keySymToUTF8(event.key().sym());
     }
 
+    void markCursorRefreshPending(fcitx::InputContext *inputContext) {
+        if (inputContext && inputContext->frontendName() == "wayland_v2") {
+            cursorRefreshPending_.insert(inputContext);
+        }
+    }
+
+    void refreshCursorBeforeFirstHold(fcitx::InputContext *inputContext) {
+        if (!cursorRefreshPending_.erase(inputContext)) {
+            return;
+        }
+
+        // The compositor positions Wayland input-method popups from the
+        // client's cursor rectangle. A newly focused client may not publish
+        // that rectangle until it receives its first input-method transaction.
+        // An empty commit creates that transaction without inserting text or
+        // exposing a client preedit mark.
+        inputContext->commitString("");
+    }
+
     void clearPanel(fcitx::InputContext *inputContext) {
         if (!inputContext) {
             return;
@@ -218,6 +253,8 @@ private:
         if (!candidatesFor(characterMap_, base)) {
             return false;
         }
+
+        refreshCursorBeforeFirstHold(inputContext);
 
         auto &state = states_[inputContext];
         state.phase = HoldPhase::Pressed;
@@ -410,6 +447,7 @@ private:
     CharacterMap characterMap_;
     std::unordered_set<std::string> blockedPrograms_;
     std::unordered_map<fcitx::InputContext *, ContextState> states_;
+    std::unordered_set<fcitx::InputContext *> cursorRefreshPending_;
     std::vector<
         std::unique_ptr<fcitx::HandlerTableEntry<fcitx::EventHandler>>>
         watchers_;
