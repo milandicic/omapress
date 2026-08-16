@@ -31,6 +31,7 @@ Item {
   property string message: ""
   property bool mappingEditorOpen: false
   property bool applicationRulesOpen: false
+  property bool liveTestOpen: false
   property var mappings: ({})
   property var defaultMappings: ({})
   property var disabledMappings: []
@@ -44,11 +45,13 @@ Item {
   property string selectedPreset: "macos-default"
   property bool applicationBusy: false
   property string pendingSettingKey: ""
+  property string testMappingKey: "e"
 
   function open(payloadJson) {
     closingFromHost = false
     mappingEditorOpen = false
     applicationRulesOpen = false
+    liveTestOpen = false
     window.visible = true
     refresh()
     Qt.callLater(function() { if (window.visible) focusScope.forceActiveFocus() })
@@ -79,6 +82,7 @@ Item {
 
   function openMappingEditor() {
     applicationRulesOpen = false
+    liveTestOpen = false
     mappingEditorOpen = true
     message = ""
     refreshMappings()
@@ -96,6 +100,7 @@ Item {
 
   function openApplicationRules() {
     mappingEditorOpen = false
+    liveTestOpen = false
     applicationRulesOpen = true
     message = ""
     refreshApplications()
@@ -104,6 +109,31 @@ Item {
   function closeApplicationRules() {
     applicationRulesOpen = false
     message = ""
+  }
+
+  function openLiveTest() {
+    mappingEditorOpen = false
+    applicationRulesOpen = false
+    liveTestOpen = true
+    message = ""
+    refresh()
+    refreshMappings()
+    refreshPresets()
+  }
+
+  function closeLiveTest() {
+    liveTestOpen = false
+    message = ""
+  }
+
+  function previewFontSize() {
+    if (popupSize === "compact") return Style.font.body
+    if (popupSize === "large") return Style.font.heading + Style.space(4)
+    return Style.font.title
+  }
+
+  function shortcutForIndex(index) {
+    return index === 9 ? "0" : String(index + 1)
   }
 
   function applicationIsBlocked(program) {
@@ -258,6 +288,14 @@ Item {
     return ""
   }
 
+  function presetLabel() {
+    for (var i = 0; i < presetOptions.length; i++) {
+      if (presetOptions[i].value === selectedPreset)
+        return String(presetOptions[i].label || selectedPreset)
+    }
+    return selectedPreset
+  }
+
   function applyPreset() {
     if (presetSettingProcess.running || selectedPreset === "custom") return
     presetBusy = true
@@ -398,6 +436,9 @@ Item {
             root.selectMapping(root.mappingOptions[0].value)
           else
             root.selectMapping(root.selectedMappingKey)
+          if (root.mappingOptions.length > 0 &&
+              !(root.testMappingKey in root.mappings))
+            root.testMappingKey = root.mappingOptions[0].value
         } catch (error) {
           root.message = "Could not read character mappings"
         }
@@ -507,6 +548,7 @@ Item {
       Keys.onEscapePressed: {
         if (root.mappingEditorOpen) root.closeMappingEditor()
         else if (root.applicationRulesOpen) root.closeApplicationRules()
+        else if (root.liveTestOpen) root.closeLiveTest()
         else root.requestClose()
       }
 
@@ -515,7 +557,8 @@ Item {
         anchors.fill: parent
         anchors.margins: Style.spacing.panelPadding
         spacing: Style.spacing.panelGap
-        visible: !root.mappingEditorOpen && !root.applicationRulesOpen
+        visible: !root.mappingEditorOpen && !root.applicationRulesOpen &&
+          !root.liveTestOpen
 
         ColumnLayout {
           Layout.fillWidth: true
@@ -760,6 +803,15 @@ Item {
           spacing: Style.spacing.controlGap
 
           Button {
+            text: "Test…"
+            bordered: true
+            focusable: true
+            foreground: Color.popups.text
+            accent: Color.accent
+            onClicked: root.openLiveTest()
+          }
+
+          Button {
             text: "Mappings…"
             bordered: true
             focusable: true
@@ -796,6 +848,220 @@ Item {
             accent: Color.accent
             onClicked: root.requestClose()
           }
+        }
+      }
+
+      ColumnLayout {
+        id: liveTestPage
+        anchors.fill: parent
+        anchors.margins: Style.spacing.panelPadding
+        spacing: Style.spacing.panelGap
+        visible: root.liveTestOpen
+
+        RowLayout {
+          Layout.fillWidth: true
+          spacing: Style.spacing.controlGap
+
+          Button {
+            text: "Back"
+            bordered: true
+            focusable: true
+            foreground: Color.popups.text
+            accent: Color.accent
+            onClicked: root.closeLiveTest()
+          }
+
+          Text {
+            Layout.fillWidth: true
+            text: "Live test"
+            color: Color.popups.text
+            font.family: Style.font.family
+            font.pixelSize: Style.font.heading
+            font.bold: true
+          }
+        }
+
+        Text {
+          Layout.fillWidth: true
+          text: "Use the field to exercise the installed OmaPress addon, or " +
+            "inspect the preview to verify the active mapping and layout."
+          color: Qt.darker(Color.popups.text, 1.4)
+          font.family: Style.font.family
+          font.pixelSize: Style.font.bodySmall
+          wrapMode: Text.WordWrap
+        }
+
+        BorderSurface {
+          Layout.fillWidth: true
+          implicitHeight: liveSummary.implicitHeight +
+            Style.spacing.rowPaddingX * 2
+          color: Style.normalFillFor(Color.popups.text, Color.accent)
+          radius: Style.cornerRadius
+          borderSpec: Border.controlSpec(
+            "normal", Color.popups.text, Color.accent)
+
+          RowLayout {
+            id: liveSummary
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.verticalCenter: parent.verticalCenter
+            anchors.leftMargin: Style.spacing.rowPaddingX
+            anchors.rightMargin: Style.spacing.rowPaddingX
+            spacing: Style.spacing.controlGap
+
+            Text {
+              Layout.fillWidth: true
+              text: "Delay\n" + root.holdDelay + " ms"
+              color: Color.popups.text
+              font.family: Style.font.family
+              font.pixelSize: Style.font.bodySmall
+              horizontalAlignment: Text.AlignHCenter
+            }
+            Text {
+              Layout.fillWidth: true
+              text: "Layout\n" + (root.numbersBelow
+                ? "Numbers below" : "Inline")
+              color: Color.popups.text
+              font.family: Style.font.family
+              font.pixelSize: Style.font.bodySmall
+              horizontalAlignment: Text.AlignHCenter
+            }
+            Text {
+              Layout.fillWidth: true
+              text: "Size\n" + root.popupSize.charAt(0).toUpperCase() +
+                root.popupSize.slice(1)
+              color: Color.popups.text
+              font.family: Style.font.family
+              font.pixelSize: Style.font.bodySmall
+              horizontalAlignment: Text.AlignHCenter
+            }
+            Text {
+              Layout.fillWidth: true
+              text: "Preset\n" + root.presetLabel()
+              color: Color.popups.text
+              font.family: Style.font.family
+              font.pixelSize: Style.font.bodySmall
+              horizontalAlignment: Text.AlignHCenter
+              elide: Text.ElideRight
+            }
+          }
+        }
+
+        RowLayout {
+          Layout.fillWidth: true
+          spacing: Style.spacing.controlGap
+
+          TextField {
+            id: liveTestField
+            Layout.fillWidth: true
+            placeholderText: root.addonInstalled
+              ? "Click here, then hold a mapped letter"
+              : "Install the Fcitx addon to test real long-press input"
+            foreground: Color.popups.text
+            accent: Color.accent
+            enabled: root.addonInstalled
+          }
+
+          Button {
+            text: "Clear"
+            bordered: true
+            focusable: true
+            foreground: Color.popups.text
+            accent: Color.accent
+            onClicked: liveTestField.text = ""
+          }
+        }
+
+        PanelSeparator {
+          Layout.fillWidth: true
+          foreground: Color.popups.text
+        }
+
+        RowLayout {
+          Layout.fillWidth: true
+          spacing: Style.spacing.controlGap
+
+          Dropdown {
+            Layout.preferredWidth: Style.space(150)
+            label: "Preview held key"
+            value: root.testMappingKey
+            options: root.mappingOptions
+            foreground: Color.popups.text
+            background: Color.popups.background
+            accent: Color.accent
+            onChanged: function(value) { root.testMappingKey = value }
+          }
+
+          Text {
+            Layout.fillWidth: true
+            text: root.disabledMappings.indexOf(root.testMappingKey) >= 0
+              ? "This held key is currently disabled."
+              : "Shortcut order updates from the saved mapping."
+            color: root.disabledMappings.indexOf(root.testMappingKey) >= 0
+              ? Color.urgent : Qt.darker(Color.popups.text, 1.4)
+            font.family: Style.font.family
+            font.pixelSize: Style.font.caption
+            wrapMode: Text.WordWrap
+          }
+        }
+
+        BorderSurface {
+          Layout.fillWidth: true
+          Layout.fillHeight: true
+          color: Color.popups.background
+          radius: Style.cornerRadius
+          borderSpec: Border.controlSpec(
+            "normal", Color.popups.text, Color.accent)
+
+          ListView {
+            id: candidatePreview
+            anchors.fill: parent
+            anchors.margins: root.popupSize === "compact"
+              ? Style.spacing.controlPaddingY : Style.spacing.controlPaddingX
+            orientation: ListView.Horizontal
+            spacing: root.popupSize === "compact"
+              ? Style.spacing.labelGap : Style.spacing.controlGap
+            clip: true
+            model: root.mappings[root.testMappingKey] || []
+
+            delegate: BorderSurface {
+              required property int index
+              required property string modelData
+              implicitWidth: Math.max(
+                Style.space(root.popupSize === "compact" ? 42 : 54),
+                previewCandidateText.implicitWidth + Style.spacing.controlPaddingX * 2)
+              height: candidatePreview.height
+              color: index === 0
+                ? Style.selectedFillFor(Color.popups.text, Color.accent)
+                : "transparent"
+              radius: Style.cornerRadius
+              borderSpec: index === 0
+                ? Border.controlSpec("selected", Color.popups.text, Color.accent)
+                : Border.none()
+
+              Text {
+                id: previewCandidateText
+                anchors.centerIn: parent
+                text: root.numbersBelow
+                  ? modelData + "\n" + root.shortcutForIndex(index)
+                  : root.shortcutForIndex(index) + "  " + modelData
+                color: Color.popups.text
+                font.family: Style.font.family
+                font.pixelSize: root.previewFontSize()
+                horizontalAlignment: Text.AlignHCenter
+              }
+            }
+          }
+        }
+
+        Text {
+          Layout.fillWidth: true
+          text: "In the real field: use Left/Right to navigate; Space, Enter, " +
+            "or a number selects; Escape inserts the original letter."
+          color: Qt.darker(Color.popups.text, 1.4)
+          font.family: Style.font.family
+          font.pixelSize: Style.font.caption
+          wrapMode: Text.WordWrap
         }
       }
 
