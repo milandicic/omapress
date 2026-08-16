@@ -33,6 +33,9 @@ Item {
   property var mappingOptions: []
   property string selectedMappingKey: "a"
   property bool selectedMappingEnabled: true
+  property bool candidateDragActive: false
+  property int draggedCandidateIndex: -1
+  property int candidateDropIndex: -1
 
   function open(payloadJson) {
     closingFromHost = false
@@ -97,6 +100,49 @@ Item {
     newCandidate.text = ""
     selectedMappingEnabled = true
     message = ""
+  }
+
+  function candidateDropIndexAt(handle, x, y) {
+    var point = handle.mapToItem(candidateList.contentItem, x, y)
+    for (var i = 0; i < candidateModel.count; i++) {
+      var item = candidateList.itemAtIndex(i)
+      if (item && point.y < item.y + item.height / 2) return i
+    }
+    return candidateModel.count
+  }
+
+  function beginCandidateDrag(index, handle, mouse) {
+    if (!selectedMappingEnabled || candidateModel.count < 2) return
+    candidateDragActive = true
+    draggedCandidateIndex = index
+    candidateDropIndex = candidateDropIndexAt(handle, mouse.x, mouse.y)
+  }
+
+  function updateCandidateDrag(handle, mouse) {
+    if (!candidateDragActive) return
+    candidateDropIndex = candidateDropIndexAt(handle, mouse.x, mouse.y)
+  }
+
+  function finishCandidateDrag() {
+    if (!candidateDragActive) return
+    var from = draggedCandidateIndex
+    var to = candidateDropIndex > from
+      ? candidateDropIndex - 1 : candidateDropIndex
+    if (from >= 0 && to >= 0 && to < candidateModel.count && from !== to)
+      candidateModel.move(from, to, 1)
+    cancelCandidateDrag()
+  }
+
+  function cancelCandidateDrag() {
+    candidateDragActive = false
+    draggedCandidateIndex = -1
+    candidateDropIndex = -1
+  }
+
+  function moveCandidate(index, offset) {
+    var target = Math.max(0, Math.min(candidateModel.count - 1,
+      index + offset))
+    if (target !== index) candidateModel.move(index, target, 1)
   }
 
   function saveMapping() {
@@ -529,8 +575,8 @@ Item {
 
         Text {
           Layout.fillWidth: true
-          text: "Choose a held key, then enable, remove, add, or reorder its " +
-            "characters. The order defines shortcuts 1 through 0."
+          text: "Choose a held key, then enable, remove, add, or drag its " +
+            "characters into order. The order defines shortcuts 1 through 0."
           color: Qt.darker(Color.popups.text, 1.4)
           font.family: Style.font.family
           font.pixelSize: Style.font.bodySmall
@@ -595,10 +641,41 @@ Item {
           model: candidateModel
 
           delegate: Item {
+            id: candidateDelegate
+
             required property int index
             required property string value
             width: candidateList.width
             height: candidateRow.implicitHeight
+            opacity: root.candidateDragActive &&
+              root.draggedCandidateIndex === index ? 0.48 : 1
+
+            Behavior on opacity {
+              NumberAnimation { duration: 100 }
+            }
+
+            Rectangle {
+              anchors.left: parent.left
+              anchors.right: parent.right
+              anchors.top: parent.top
+              height: Style.spacing.hairline
+              color: Color.accent
+              visible: root.candidateDragActive &&
+                root.candidateDropIndex === candidateDelegate.index
+              z: 2
+            }
+
+            Rectangle {
+              anchors.left: parent.left
+              anchors.right: parent.right
+              anchors.bottom: parent.bottom
+              height: Style.spacing.hairline
+              color: Color.accent
+              visible: root.candidateDragActive &&
+                root.candidateDropIndex === candidateModel.count &&
+                candidateDelegate.index === candidateModel.count - 1
+              z: 2
+            }
 
             RowLayout {
               id: candidateRow
@@ -614,6 +691,87 @@ Item {
                 Layout.preferredWidth: Style.space(20)
               }
 
+              Item {
+                id: reorderHandle
+
+                Layout.preferredWidth: Style.space(28)
+                Layout.preferredHeight: Style.space(28)
+                Layout.alignment: Qt.AlignVCenter
+                activeFocusOnTab: true
+                opacity: enabled ? 1 : 0.35
+                enabled: root.selectedMappingEnabled &&
+                  candidateModel.count > 1
+
+                Accessible.role: Accessible.Button
+                Accessible.name: "Reorder " + candidateDelegate.value
+                Accessible.description:
+                  "Drag to reorder, or use the Up and Down arrow keys"
+
+                Rectangle {
+                  anchors.fill: parent
+                  color: reorderPointer.containsMouse ||
+                    reorderHandle.activeFocus
+                    ? Style.hoverFillFor(Color.popups.text, Color.accent)
+                    : "transparent"
+                  border.width: reorderHandle.activeFocus
+                    ? Style.focusBorderWidth : 0
+                  border.color: Style.focusBorderFor(
+                    Color.popups.text, Color.accent, Color.urgent)
+                  radius: Style.cornerRadius
+                }
+
+                Grid {
+                  anchors.centerIn: parent
+                  columns: 2
+                  columnSpacing: Style.spacing.xs
+                  rowSpacing: Style.spacing.xs
+
+                  Repeater {
+                    model: 6
+                    Rectangle {
+                      required property int index
+                      width: Style.space(2)
+                      height: width
+                      radius: width / 2
+                      color: reorderHandle.activeFocus
+                        ? Color.accent : Color.popups.text
+                    }
+                  }
+                }
+
+                MouseArea {
+                  id: reorderPointer
+
+                  anchors.fill: parent
+                  acceptedButtons: Qt.LeftButton
+                  hoverEnabled: true
+                  preventStealing: true
+                  cursorShape: pressed
+                    ? Qt.ClosedHandCursor : Qt.OpenHandCursor
+                  onPressed: function(mouse) {
+                    reorderHandle.forceActiveFocus()
+                    root.beginCandidateDrag(candidateDelegate.index,
+                      reorderPointer, mouse)
+                  }
+                  onPositionChanged: function(mouse) {
+                    if (mouse.buttons & Qt.LeftButton)
+                      root.updateCandidateDrag(reorderPointer, mouse)
+                  }
+                  onReleased: root.finishCandidateDrag()
+                  onCanceled: root.cancelCandidateDrag()
+                }
+
+                Keys.onPressed: function(event) {
+                  if (event.key === Qt.Key_Up) {
+                    root.moveCandidate(candidateDelegate.index, -1)
+                    event.accepted = true
+                  } else if (event.key === Qt.Key_Down) {
+                    root.moveCandidate(candidateDelegate.index, 1)
+                    event.accepted = true
+                  }
+                }
+              }
+
               TextField {
                 Layout.fillWidth: true
                 text: value
@@ -621,24 +779,6 @@ Item {
                 accent: Color.accent
                 enabled: root.selectedMappingEnabled
                 onEditingFinished: candidateModel.setProperty(index, "value", text)
-              }
-
-              Button {
-                text: "↑"
-                focusable: true
-                foreground: Color.popups.text
-                accent: Color.accent
-                enabled: index > 0
-                onClicked: candidateModel.move(index, index - 1, 1)
-              }
-
-              Button {
-                text: "↓"
-                focusable: true
-                foreground: Color.popups.text
-                accent: Color.accent
-                enabled: index < candidateModel.count - 1
-                onClicked: candidateModel.move(index, index + 1, 1)
               }
 
               Button {
