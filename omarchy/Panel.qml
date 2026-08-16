@@ -87,9 +87,27 @@ Item {
     loadSelectedMapping()
   }
 
+  function compareMappingKeys(left, right) {
+    var leftFolded = String(left).toLowerCase()
+    var rightFolded = String(right).toLowerCase()
+    var leftIsLower = String(left) === leftFolded
+    var rightIsLower = String(right) === rightFolded
+    if (leftIsLower !== rightIsLower) return leftIsLower ? -1 : 1
+    if (leftFolded < rightFolded) return -1
+    if (leftFolded > rightFolded) return 1
+    if (String(left) === String(right)) return 0
+    return String(left) < String(right) ? -1 : 1
+  }
+
   function addCandidate() {
     var value = String(newCandidate.text || "").trim()
-    if (value === "" || candidateModel.count >= 10) return
+    if (value === "") return
+    if (candidateModel.count >= 10) {
+      message = "A mapping can contain at most 10 characters (shortcuts " +
+        "1 through 0). Remove one before adding another."
+      newCandidate.forceActiveFocus()
+      return
+    }
     for (var i = 0; i < candidateModel.count; i++) {
       if (candidateModel.get(i).value === value) {
         message = "Each character can appear only once"
@@ -100,6 +118,7 @@ Item {
     newCandidate.text = ""
     selectedMappingEnabled = true
     message = ""
+    newCandidate.forceActiveFocus()
   }
 
   function candidateDropIndexAt(handle, x, y) {
@@ -230,7 +249,8 @@ Item {
           root.mappings = data.mappings || ({})
           root.defaultMappings = data.defaults || ({})
           root.disabledMappings = data.disabled || []
-          root.mappingOptions = Object.keys(root.mappings).sort().map(
+          root.mappingOptions = Object.keys(root.mappings)
+            .sort(root.compareMappingKeys).map(
             function(key) { return { value: key, label: key } })
           if (root.mappingOptions.length > 0 &&
               !(root.selectedMappingKey in root.mappings))
@@ -799,10 +819,11 @@ Item {
           TextField {
             id: newCandidate
             Layout.fillWidth: true
-            placeholderText: "Add a character"
+            placeholderText: candidateModel.count >= 10
+              ? "Maximum 10 characters — remove one to add another"
+              : "Add a character"
             foreground: Color.popups.text
             accent: Color.accent
-            enabled: candidateModel.count < 10
             onAccepted: root.addCandidate()
           }
 
@@ -812,7 +833,7 @@ Item {
             focusable: true
             foreground: Color.popups.text
             accent: Color.accent
-            enabled: candidateModel.count < 10
+            enabled: String(newCandidate.text || "").trim() !== ""
             onClicked: root.addCandidate()
           }
         }
